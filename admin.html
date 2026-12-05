@@ -36,14 +36,22 @@ function showTable(title,fields,data,note='Read-only records for the selected ye
  for(const item of data){const row=node('tr');for(const [,key] of fields)row.append(node('td',typeof key==='function'?key(item):item[key]??'—'));body.append(row)}t.append(body);$('detailrows').append(t);
 }
 let reviewVersion=0;
-function showQueue(queue,fmt){
+const statusLabel=s=>({open:'Open',under_review:'Under Review',resolved:'Resolved — administrative review only'}[s]??'Unknown');
+async function showQueue(queue,fmt){
  ++reviewVersion;
  showTable('Reconciliation Center',[],[],'Select an issue to review. Reference amounts are not confirmed outstanding balances.');
  const root=$('detailrows');root.replaceChildren();
- if(!queue.length){root.append(node('p','No open issues found.'));return}
+ if(!queue.length){root.append(node('p','No outstanding underlying issues found.'));return}
+ const version=reviewVersion,load=loadVersion;
+ root.append(node('p','Loading review statuses…'));
+ let decisions;
+ try{decisions=await rows('reconciliation_resolutions','id,issue_id,resolution_status');}catch{if(version===reviewVersion&&load===loadVersion&&root.contains(root.lastElementChild)&&$('detailtitle').textContent==='Reconciliation Center')root.replaceChildren(node('p','Unable to load review statuses. Refresh and retry.'));return}
+ if(version!==reviewVersion||load!==loadVersion||$('detailtitle').textContent!=='Reconciliation Center')return;
+ root.replaceChildren();
+ const byIssue=new Map(decisions.map(d=>[d.issue_id,d.resolution_status]));
  for(const q of queue){
  const item=node('div',undefined,'tile');
- item.append(node('strong',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('small','Priority: '+q.priority+' · Reference: '+fmt(q.reference_amount)));
+ item.append(node('strong',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('small','Priority: '+q.priority+' · Reference: '+fmt(q.reference_amount)),node('p','Administrative status: '+statusLabel(byIssue.get(String(q.issue_id))??'open')));
  const b=node('button','Review');b.onclick=()=>reviewIssue(q,queue,fmt);item.append(b);root.append(item);
  }
 }
@@ -60,6 +68,44 @@ async function reviewIssue(q,queue,fmt){
  const input=node('textarea');input.id='reconciliation-note';input.maxLength=4000;input.rows=5;input.required=true;
  const save=node('button','Save Note');save.disabled=true;
  panel.append(history,label,input,save,status);
+ const decision=node('div',undefined,'tile');
+ const select=node('select');select.id='resolution-status';select.disabled=true;
+ for(const value of ['open','under_review','resolved']){const option=node('option',statusLabel(value));option.value=value;select.append(option)}
+ const sl=node('label','Administrative review status');sl.htmlFor=select.id;
+ const previous=node('p','Loading previous decision…','muted');
+ const reason=node('textarea');reason.id='resolution-reason';reason.rows=4;reason.maxLength=4000;reason.disabled=true;
+ const rl=node('label','Reason for decision (required)');rl.htmlFor=reason.id;
+ const commit=node('button','Save Decision');commit.disabled=true;
+ const feedback=node('p');feedback.setAttribute('role','status');
+ decision.append(node('h3','Review decision'),node('p','This status does not clear the underlying discrepancy, verify payment or change financial records.','muted'),previous,sl,select,rl,reason,commit,feedback);panel.append(decision);
+ async function readDecision(){
+ const {data,error}=await db.from('reconciliation_resolutions').select('resolution_status,resolution_notes,updated_at,updated_by').eq('issue_id',String(q.issue_id)).maybeSingle();
+ if(!current())return false;
+ if(error){feedback.textContent='Unable to load decision. Return to the queue and retry.';return false}
+ select.value=data?.resolution_status??'open';
+ previous.textContent=data?statusLabel(data.resolution_status)+' · '+new Date(data.updated_at).toLocaleString()+' · Staff ID: '+data.updated_by+' — '+data.resolution_notes:'No previous decision.';
+ return true;
+ }
+ commit.onclick=async()=>{
+ if(!current()||commit.disabled)return;
+ const notes=reason.value.trim();
+ if(!notes||notes.length>4000){feedback.textContent='Enter a reason between 1 and 4000 characters.';return}
+ const selected=select.value;
+ if(selected==='resolved'&&!window.confirm('Mark administrative review complete? The underlying discrepancy will remain visible.'))return;
+ commit.disabled=true;select.disabled=true;reason.disabled=true;feedback.textContent='Saving decision…';
+ let ready=false;
+ try{
+ const {data,error}=await db.rpc('set_reconciliation_resolution',{p_issue_id:String(q.issue_id),p_status:selected,p_notes:notes});
+ if(!current())return;
+ if(error||!data?.success){feedback.textContent='Save not confirmed. Return to the queue and check the current decision before retrying.';return}
+ reason.value='';feedback.textContent='Decision saved.';
+ ready=await readDecision();
+ if(!ready&&current())feedback.textContent='Decision saved, but refresh is required.';
+ }catch{if(current())feedback.textContent='Save not confirmed. Return to the queue and check before retrying.'}
+ finally{if(current()&&ready){commit.disabled=false;select.disabled=false;reason.disabled=false}}
+ };
+ try{if(await readDecision()&&current()){commit.disabled=false;select.disabled=false;reason.disabled=false}}catch{if(current())feedback.textContent='Unable to load decision.'}
+
  async function readNotes(){
  const {data,error}=await db.from('reconciliation_notes').select('id,note,created_by,created_at').eq('issue_id',String(q.issue_id)).order('created_at',{ascending:false}).limit(100);
  if(!current())return false;
@@ -146,7 +192,7 @@ async function loadDashboard(){
  moduleButton('Events & Registration','View registrations for published events',()=>showTable('Events & Registration',[['Local',r=>localName(r.local_id)],['Status','registration_status'],['Listed','attendee_count'],['Historical purchased',r=>r.historical_purchased_quantity??'—'],['Charge',r=>fmt(r.effective_registration_amount)],['Review',r=>r.reconciliation_required?'Required':'—']],regs));
  moduleButton('Financial Management','View invoices and receipts before processor fees',()=>showTable('Financial Management',[['Invoice','invoice_number'],['Type','invoice_type'],['Status','invoice_status'],['Total',i=>money(i.total_amount)],['Received less refunds',i=>money(net(i.id))]],invoices));
  moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
- moduleButton('Reconciliation Center',queue.length+' issues · includes unassigned-year items',()=>showQueue(queue,fmt));
+ moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt));
  moduleButton('Attendee roster','Load attendees for selected year',async()=>{const token=loadVersion;try{const a=await rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in');if(token===loadVersion&&staffRole===role)showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],a.filter(a=>regIds.has(a.registration_id)))}catch{if(token===loadVersion)msg('Unable to load attendee roster.')}});
  moduleButton('Sponsors & Partners','Under development — no sponsor records loaded');
  moduleButton('Reports & Exports','Under development');
