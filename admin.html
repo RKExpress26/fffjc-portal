@@ -2,10 +2,10 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Joint Council | Administration</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10243b;color:#fff;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:min(100%,460px);background:#192f48;border:1px solid #52647a;border-radius:16px;padding:32px;box-shadow:0 16px 48px #0004}header{text-align:center;border-bottom:1px solid #d5b46b;padding-bottom:20px}header img{width:112px;height:112px;object-fit:contain}h1{font-size:22px;margin:12px 0}h2{font-size:21px}p{line-height:1.5}small,.muted{color:#c0cbd8}label{display:block;margin:16px 0 6px}input{width:100%;padding:12px;background:#10243b;border:1px solid #8191a3;border-radius:7px;color:white;font:inherit}button{font:inherit;cursor:pointer;border:0;border-radius:7px;padding:12px;width:100%;margin-top:16px;background:#d5b46b;color:#10243b;font-weight:700}button.secondary{background:transparent;color:#e4c783;border:1px solid #8191a3}button:disabled{opacity:.5;cursor:wait}a{color:#e4c783}footer{text-align:center;margin-top:24px;border-top:1px solid #52647a;padding-top:18px;font-size:14px}#status{min-height:24px;color:#f3d79c;overflow-wrap:anywhere}[hidden]{display:none!important}
-main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.tile{border:1px solid #52647a;border-radius:10px;padding:16px;background:#10243b}.metric{font-size:30px;color:#e4c783;font-weight:700;margin:8px 0}.modules button{text-align:left;margin:0;background:#10243b;color:#fff;border:1px solid #52647a;min-height:100px}.modules button small{display:block;font-weight:400;margin-top:8px}.modules button:disabled{opacity:.65;cursor:default}.scroll{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{max-width:480px;overflow-wrap:anywhere;padding:10px;text-align:left;border-bottom:1px solid #52647a;white-space:normal}select{background:#10243b;color:white;padding:10px;border:1px solid #8191a3;border-radius:6px;font:inherit}@media(max-width:500px){main{padding:18px}body{padding:10px}}</style></head><body><main><header><img src="/assets/image-3ec5bada041f413d.png" alt="Federal Fire Fighters Joint Council emblem"><h1>Federal Fire Fighters Joint Council</h1><small>Two Nations. One Brotherhood.</small></header>
+main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.tile{border:1px solid #52647a;border-radius:10px;padding:16px;background:#10243b}.metric{font-size:30px;color:#e4c783;font-weight:700;margin:8px 0}.modules button{text-align:left;margin:0;background:#10243b;color:#fff;border:1px solid #52647a;min-height:100px}.modules button small{display:block;font-weight:400;margin-top:8px}.modules button:disabled{opacity:.65;cursor:default}.scroll{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{max-width:480px;overflow-wrap:anywhere;padding:10px;text-align:left;border-bottom:1px solid #52647a;white-space:normal}select{background:#10243b;color:white;padding:10px;border:1px solid #8191a3;border-radius:6px;font:inherit}@media(max-width:500px){main{padding:18px}body{padding:10px}}textarea{width:100%;padding:12px;background:#10243b;border:1px solid #8191a3;border-radius:7px;color:white;font:inherit;resize:vertical}#detailrows .tile{margin-bottom:10px;overflow-wrap:anywhere}</style></head><body><main><header><img src="/assets/image-3ec5bada041f413d.png" alt="Federal Fire Fighters Joint Council emblem"><h1>Federal Fire Fighters Joint Council</h1><small>Two Nations. One Brotherhood.</small></header>
 <section id="login" hidden><h2>Administration Portal</h2><p class="muted">Secure staff access</p><form id="signin"><label for="email">Email address</label><input id="email" type="email" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><button>Secure sign in</button></form><button id="forgot" class="secondary">Forgot your password?</button></section>
 <section id="recovery" hidden><h2>Reset password</h2><form id="reset"><label for="newpass">New password (at least 12 characters)</label><input id="newpass" type="password" minlength="12" autocomplete="new-password" required><button>Update password</button></form><button id="cancel" class="secondary">Cancel and sign out</button></section>
-<section id="dashboard" hidden><h2>Administration Dashboard</h2><p id="welcome"></p><p id="role"></p><p class="muted">Read-only development preview · Joint Council platform records only. Includes historical Jotform and Stripe records. Refund and bank payout reconciliation remain open.</p><label for="year">Operating year</label><select id="year"><option>2027</option><option>2028</option></select><button id="refresh" class="secondary">Refresh dashboard</button><div id="metrics" class="metrics" aria-live="polite"></div><h2>Management Center</h2><div id="modules" class="modules"></div><section id="detail" hidden><h2 id="detailtitle"></h2><p id="detailnote" class="muted"></p><div id="detailrows" class="scroll"></div></section><button id="logout">Sign out</button></section>
+<section id="dashboard" hidden><h2>Administration Dashboard</h2><p id="welcome"></p><p id="role"></p><p class="muted">Administrative development preview · Joint Council platform records only. Includes historical Jotform and Stripe records. Refund and bank payout reconciliation remain open.</p><label for="year">Operating year</label><select id="year"><option>2027</option><option>2028</option></select><button id="refresh" class="secondary">Refresh dashboard</button><div id="metrics" class="metrics" aria-live="polite"></div><h2>Management Center</h2><div id="modules" class="modules"></div><section id="detail" hidden><h2 id="detailtitle"></h2><p id="detailnote" class="muted"></p><div id="detailrows" class="scroll"></div></section><button id="logout">Sign out</button></section>
 <p id="status" role="status" aria-live="polite">Connecting securely…</p><footer>Authorized Joint Council personnel only.<p><a href="/">Return to Joint Council website</a></p></footer></main>
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
@@ -34,6 +34,56 @@ function showTable(title,fields,data,note='Read-only records for the selected ye
  if(!data.length){$('detailrows').append(node('p','No records found.'));return}
  const t=node('table'),head=node('thead'),tr=node('tr');for(const [label] of fields)tr.append(node('th',label));head.append(tr);t.append(head);const body=node('tbody');
  for(const item of data){const row=node('tr');for(const [,key] of fields)row.append(node('td',typeof key==='function'?key(item):item[key]??'—'));body.append(row)}t.append(body);$('detailrows').append(t);
+}
+let reviewVersion=0;
+function showQueue(queue,fmt){
+ ++reviewVersion;
+ showTable('Reconciliation Center',[],[],'Select an issue to review. Reference amounts are not confirmed outstanding balances.');
+ const root=$('detailrows');root.replaceChildren();
+ if(!queue.length){root.append(node('p','No open issues found.'));return}
+ for(const q of queue){
+ const item=node('div',undefined,'tile');
+ item.append(node('strong',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('small','Priority: '+q.priority+' · Reference: '+fmt(q.reference_amount)));
+ const b=node('button','Review');b.onclick=()=>reviewIssue(q,queue,fmt);item.append(b);root.append(item);
+ }
+}
+async function reviewIssue(q,queue,fmt){
+ const version=++reviewVersion,load=loadVersion;
+ const current=()=>version===reviewVersion&&load===loadVersion&&['administrator','treasurer'].includes(staffRole)&&$('detailrows').contains(panel);
+ $('detailtitle').textContent='Review Reconciliation Issue';
+ $('detailnote').textContent='Notes document findings; they do not resolve the issue or change financial records.';
+ const root=$('detailrows'),panel=node('div',undefined,'tile');root.replaceChildren(panel);
+ const back=node('button','Back to reconciliation center','secondary');back.onclick=()=>showQueue(queue,fmt);
+ panel.append(back,node('h3',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('p','Reference amount: '+fmt(q.reference_amount)),node('h3','Previous notes'));
+ const history=node('div'),status=node('p','Loading notes…');status.setAttribute('role','status');
+ const label=node('label','Add administrative note');label.htmlFor='reconciliation-note';
+ const input=node('textarea');input.id='reconciliation-note';input.maxLength=4000;input.rows=5;input.required=true;
+ const save=node('button','Save Note');save.disabled=true;
+ panel.append(history,label,input,save,status);
+ async function readNotes(){
+ const {data,error}=await db.from('reconciliation_notes').select('id,note,created_by,created_at').eq('issue_id',String(q.issue_id)).order('created_at',{ascending:false}).limit(100);
+ if(!current())return false;
+ if(error){status.textContent='Unable to load notes. Return to the queue and retry.';return false}
+ history.replaceChildren();
+ if(!data.length)history.append(node('p','No previous notes.','muted'));
+ else for(const n of data){const entry=node('div',undefined,'tile');const p=node('p',n.note);p.style.whiteSpace='pre-wrap';entry.append(p,node('small',new Date(n.created_at).toLocaleString()+' · Staff ID: '+n.created_by));history.append(entry)}
+ if(data.length===100)history.append(node('small','Showing the latest 100 notes.'));
+ return true;
+ }
+ save.onclick=async()=>{
+ if(!current()||save.disabled)return;
+ const note=input.value.trim();if(!note||note.length>4000){status.textContent='Enter a note between 1 and 4000 characters.';return}
+ save.disabled=true;input.disabled=true;status.textContent='Saving…';
+ try{
+ const {data,error}=await db.rpc('add_reconciliation_note',{p_issue_id:String(q.issue_id),p_note:note});
+ if(!current())return;
+ if(error||!data?.success){status.textContent='Save not confirmed. Review existing notes before retrying.';await readNotes();return}
+ input.value='';status.textContent='Note saved.';
+ if(!await readNotes()&&current())status.textContent='Note saved, but history could not be refreshed.';
+ }catch{if(current())status.textContent='Save not confirmed. Return to the queue and check history before retrying.'}
+ finally{if(current()){input.disabled=false;save.disabled=false}}
+ };
+ try{if(await readNotes()&&current()){status.textContent='';save.disabled=false}}catch{if(current())status.textContent='Unable to load notes.'}
 }
 async function loadDashboard(){
  const v=++loadVersion,role=staffRole,year=Number($('year').value);if(!role)return;
@@ -96,7 +146,7 @@ async function loadDashboard(){
  moduleButton('Events & Registration','View registrations for published events',()=>showTable('Events & Registration',[['Local',r=>localName(r.local_id)],['Status','registration_status'],['Listed','attendee_count'],['Historical purchased',r=>r.historical_purchased_quantity??'—'],['Charge',r=>fmt(r.effective_registration_amount)],['Review',r=>r.reconciliation_required?'Required':'—']],regs));
  moduleButton('Financial Management','View invoices and receipts before processor fees',()=>showTable('Financial Management',[['Invoice','invoice_number'],['Type','invoice_type'],['Status','invoice_status'],['Total',i=>money(i.total_amount)],['Received less refunds',i=>money(net(i.id))]],invoices));
  moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
- moduleButton('Reconciliation Center',queue.length+' issues · includes unassigned-year items',()=>showTable('Reconciliation Center',[['Priority','priority'],['Local','local_number'],['Issue','issue_type'],['Reference',q=>fmt(q.reference_amount)],['Details','issue_description']],queue,'Reference amounts are not confirmed outstanding balances. Read-only review queue.'));
+ moduleButton('Reconciliation Center',queue.length+' issues · includes unassigned-year items',()=>showQueue(queue,fmt));
  moduleButton('Attendee roster','Load attendees for selected year',async()=>{const token=loadVersion;try{const a=await rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in');if(token===loadVersion&&staffRole===role)showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],a.filter(a=>regIds.has(a.registration_id)))}catch{if(token===loadVersion)msg('Unable to load attendee roster.')}});
  moduleButton('Sponsors & Partners','Under development — no sponsor records loaded');
  moduleButton('Reports & Exports','Under development');
