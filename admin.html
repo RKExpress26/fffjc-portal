@@ -2,10 +2,10 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Joint Council | Administration</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10243b;color:#fff;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:min(100%,460px);background:#192f48;border:1px solid #52647a;border-radius:16px;padding:32px;box-shadow:0 16px 48px #0004}header{text-align:center;border-bottom:1px solid #d5b46b;padding-bottom:20px}header img{width:112px;height:112px;object-fit:contain}h1{font-size:22px;margin:12px 0}h2{font-size:21px}p{line-height:1.5}small,.muted{color:#c0cbd8}label{display:block;margin:16px 0 6px}input{width:100%;padding:12px;background:#10243b;border:1px solid #8191a3;border-radius:7px;color:white;font:inherit}button{font:inherit;cursor:pointer;border:0;border-radius:7px;padding:12px;width:100%;margin-top:16px;background:#d5b46b;color:#10243b;font-weight:700}button.secondary{background:transparent;color:#e4c783;border:1px solid #8191a3}button:disabled{opacity:.5;cursor:wait}a{color:#e4c783}footer{text-align:center;margin-top:24px;border-top:1px solid #52647a;padding-top:18px;font-size:14px}#status{min-height:24px;color:#f3d79c;overflow-wrap:anywhere}[hidden]{display:none!important}
-main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.tile{border:1px solid #52647a;border-radius:10px;padding:16px;background:#10243b}.metric{font-size:30px;color:#e4c783;font-weight:700;margin:8px 0}.modules button{text-align:left;margin:0;background:#10243b;color:#fff;border:1px solid #52647a;min-height:100px}.modules button small{display:block;font-weight:400;margin-top:8px}.modules button:disabled{opacity:.65;cursor:default}.scroll{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px;text-align:left;border-bottom:1px solid #52647a;white-space:nowrap}select{background:#10243b;color:white;padding:10px;border:1px solid #8191a3;border-radius:6px;font:inherit}@media(max-width:500px){main{padding:18px}body{padding:10px}}</style></head><body><main><header><img src="/assets/image-3ec5bada041f413d.png" alt="Federal Fire Fighters Joint Council emblem"><h1>Federal Fire Fighters Joint Council</h1><small>Two Nations. One Brotherhood.</small></header>
+main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.tile{border:1px solid #52647a;border-radius:10px;padding:16px;background:#10243b}.metric{font-size:30px;color:#e4c783;font-weight:700;margin:8px 0}.modules button{text-align:left;margin:0;background:#10243b;color:#fff;border:1px solid #52647a;min-height:100px}.modules button small{display:block;font-weight:400;margin-top:8px}.modules button:disabled{opacity:.65;cursor:default}.scroll{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{max-width:480px;overflow-wrap:anywhere;padding:10px;text-align:left;border-bottom:1px solid #52647a;white-space:normal}select{background:#10243b;color:white;padding:10px;border:1px solid #8191a3;border-radius:6px;font:inherit}@media(max-width:500px){main{padding:18px}body{padding:10px}}</style></head><body><main><header><img src="/assets/image-3ec5bada041f413d.png" alt="Federal Fire Fighters Joint Council emblem"><h1>Federal Fire Fighters Joint Council</h1><small>Two Nations. One Brotherhood.</small></header>
 <section id="login" hidden><h2>Administration Portal</h2><p class="muted">Secure staff access</p><form id="signin"><label for="email">Email address</label><input id="email" type="email" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><button>Secure sign in</button></form><button id="forgot" class="secondary">Forgot your password?</button></section>
 <section id="recovery" hidden><h2>Reset password</h2><form id="reset"><label for="newpass">New password (at least 12 characters)</label><input id="newpass" type="password" minlength="12" autocomplete="new-password" required><button>Update password</button></form><button id="cancel" class="secondary">Cancel and sign out</button></section>
-<section id="dashboard" hidden><h2>Administration Dashboard</h2><p id="welcome"></p><p id="role"></p><p class="muted">Read-only development preview · Joint Council platform records only. Existing Jotform records have not been imported.</p><label for="year">Operating year</label><select id="year"><option>2027</option><option>2028</option></select><button id="refresh" class="secondary">Refresh dashboard</button><div id="metrics" class="metrics" aria-live="polite"></div><h2>Management Center</h2><div id="modules" class="modules"></div><section id="detail" hidden><h2 id="detailtitle"></h2><p id="detailnote" class="muted"></p><div id="detailrows" class="scroll"></div></section><button id="logout">Sign out</button></section>
+<section id="dashboard" hidden><h2>Administration Dashboard</h2><p id="welcome"></p><p id="role"></p><p class="muted">Read-only development preview · Joint Council platform records only. Includes historical Jotform and Stripe records. Refund and bank payout reconciliation remain open.</p><label for="year">Operating year</label><select id="year"><option>2027</option><option>2028</option></select><button id="refresh" class="secondary">Refresh dashboard</button><div id="metrics" class="metrics" aria-live="polite"></div><h2>Management Center</h2><div id="modules" class="modules"></div><section id="detail" hidden><h2 id="detailtitle"></h2><p id="detailnote" class="muted"></p><div id="detailrows" class="scroll"></div></section><button id="logout">Sign out</button></section>
 <p id="status" role="status" aria-live="polite">Connecting securely…</p><footer>Authorized Joint Council personnel only.<p><a href="/">Return to Joint Council website</a></p></footer></main>
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
@@ -18,10 +18,10 @@ let generation=0;
 let staffRole=null,loadVersion=0;
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
 const node=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=String(value);if(cls)e.className=cls;return e};
-async function rows(table,fields,filter=q=>q){
+async function rows(table,fields,filter=q=>q,orderKey='id'){
  let all=[];
  for(let offset=0;;offset+=500){
-  const {data,error}=await filter(db.from(table).select(fields).order('id')).range(offset,offset+499);
+  const {data,error}=await filter(db.from(table).select(fields).order(orderKey)).range(offset,offset+499);
   if(error)throw Error('Read failed');
   all.push(...data);if(data.length<500)return all;
   if(offset>=49500)throw Error('Record limit reached');
@@ -44,14 +44,17 @@ async function loadDashboard(){
  if(v!==loadVersion)return;
  if(pe||!profile?.is_active||profile.staff_role!==role){await logout();return}
  const privileged=role==='administrator'||role==='treasurer';
- const [events,locals,attendees,memberships,registrations,invoices,payments]=await Promise.all([
+ const [events,locals,attendees,memberships,registrations,invoices,payments,overpayments,queue,roster]=await Promise.all([
  rows('events','id,event_name,event_year,attendance_goal',q=>q.eq('event_year',year).eq('is_published',true)),
  privileged?rows('locals','id,local_number,local_name'):Promise.resolve([]),
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
- privileged?rows('memberships','id,local_id,membership_year,membership_status,dues_paying_members,total_dues',q=>q.eq('membership_year',year)):Promise.resolve([]),
- privileged?rows('registrations','id,event_id,local_id,registration_status,attendee_count,registration_total'):Promise.resolve([]),
- privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status',q=>q.eq('invoice_year',year)):Promise.resolve([]),
- privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status'):Promise.resolve([])
+ privileged?rows('memberships','id,local_id,membership_year,membership_status,dues_paying_members,effective_dues_amount',q=>q.eq('membership_year',year)):Promise.resolve([]),
+ privileged?rows('registrations','id,event_id,local_id,registration_status,attendee_count,effective_registration_amount,historical_purchased_quantity,is_historical_import,reconciliation_required'):Promise.resolve([]),
+ privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id',q=>q.eq('invoice_year',year)):Promise.resolve([]),
+ privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee'):Promise.resolve([]),
+ privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required'):Promise.resolve([]),
+ privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
+ privileged?rows('attendees','id,registration_id,attendee_status'):Promise.resolve([])
  ]);
  if(v!==loadVersion||staffRole!==role)return;
  $('metrics').replaceChildren();
@@ -59,15 +62,41 @@ async function loadDashboard(){
  const localName=id=>{const l=locals.find(x=>x.id===id);return l?l.local_number+' — '+l.local_name:'Unknown local'};
  const net=id=>payments.filter(p=>p.invoice_id===id&&p.payment_status==='succeeded').reduce((n,p)=>n+Math.round(Number(p.amount)*100)*(p.transaction_type==='refund'?-1:1),0)/100;
  if(privileged){
- metric('Affiliated locals',new Set(memberships.filter(m=>m.membership_status==='active').map(m=>m.local_id)).size,'Active memberships · '+year);
- metric('Dues collected',money(invoices.filter(i=>i.invoice_type==='dues').reduce((n,i)=>n+net(i.id),0)),'Successful payments less refunds');
- const confirmed=regs.filter(r=>r.registration_status==='confirmed').reduce((n,r)=>n+Number(r.attendee_count),0);
+ const active=memberships.filter(m=>m.membership_status==='active');
+ const liveRegs=regs.filter(r=>r.registration_status!=='cancelled');
+ const confirmed=roster.filter(a=>regIds.has(a.registration_id)&&a.attendee_status==='confirmed'&&liveRegs.some(r=>r.id===a.registration_id)).length;
  const goal=events.length===1?events[0].attendance_goal:null;
- metric('Seminar attendees',confirmed+(goal?' / '+goal:''),'Confirmed registrations · '+year);
- metric('Outstanding invoices',money(invoices.filter(i=>['unpaid','partially_paid'].includes(i.invoice_status)).reduce((n,i)=>n+Math.max(0,Number(i.total_amount)-net(i.id)),0)),'Unpaid and partially paid invoices');
- moduleButton('Membership & Dues','View annual membership records',()=>showTable('Membership & Dues',[['Local',m=>localName(m.local_id)],['Status','membership_status'],['Dues-paying members','dues_paying_members'],['Total',m=>money(m.total_dues)]],memberships));
- moduleButton('Events & Registration','View registrations for published events',()=>showTable('Events & Registration',[['Local',r=>localName(r.local_id)],['Event',r=>events.find(e=>e.id===r.event_id)?.event_name??'Unknown'],['Status','registration_status'],['Attendees','attendee_count'],['Total',r=>money(r.registration_total)]],regs));
- moduleButton('Financial Management','View invoices and verified net payments',()=>showTable('Financial Management',[['Invoice','invoice_number'],['Type','invoice_type'],['Status','invoice_status'],['Total',i=>money(i.total_amount)],['Net received',i=>money(net(i.id))]],invoices));
+ const paidRegs=liveRegs.filter(r=>invoices.some(i=>i.registration_id===r.id&&i.invoice_status==='paid'));
+ const purchased=paidRegs.reduce((n,r)=>n+Number(r.is_historical_import?r.historical_purchased_quantity??0:r.attendee_count),0);
+ const selectedPayments=payments.filter(p=>p.payment_status==='succeeded'&&invoices.some(i=>i.id===p.invoice_id));
+ const over=overpayments.filter(o=>eventIds.has(o.event_id));
+ const sum=(arr,key)=>arr.reduce((n,x)=>n+Math.round(Number(x[key]??0)*100),0)/100;
+ const gross=sum(selectedPayments.filter(p=>p.transaction_type==='payment'),'amount')+sum(over,'original_amount');
+ const refunds=sum(selectedPayments.filter(p=>p.transaction_type==='refund'),'amount')+sum(over,'refunded_amount');
+ const fees=sum(selectedPayments,'actual_processing_fee')+sum(over,'actual_processing_fee');
+ const unknownFees=selectedPayments.some(p=>p.actual_processing_fee==null);
+ const discrepancy=sum(over.filter(o=>o.refund_reconciliation_required),'refund_discrepancy');
+ const fmt=n=>n==null?'Unknown':money(n);
+ metric('Active locals',active.length,'Active memberships · '+year);
+ metric('Active dues-paying members',sum(active,'dues_paying_members'),'Active memberships only');
+ metric('Pending memberships',memberships.filter(m=>m.membership_status==='pending').length,'Awaiting review or payment');
+ metric('Paid membership charges',money(sum(invoices.filter(i=>i.invoice_type==='dues'&&i.invoice_status==='paid'),'subtotal')),'Paid invoice subtotal · excludes customer fees');
+ metric('Purchased registrations',purchased+(goal?' / '+goal:''),'Paid invoices · not confirmed attendance');
+ if(goal){const tile=$('metrics').lastElementChild;const bar=node('progress');bar.max=goal;bar.value=Math.min(purchased,goal);bar.style.width='100%';tile.append(bar,node('small',(100*purchased/goal).toFixed(1)+'% of goal'))}
+ metric('Listed attendee entries',sum(liveRegs,'attendee_count'),'May include duplicate names');
+ metric('Confirmed attendees',confirmed,'Confirmed attendee records');
+ metric('Registration submissions',regs.length,'Includes pending submissions');
+ metric('Gross captured funds',money(gross),'Includes historical overpayments');
+ metric('Recorded refunds',money(refunds),'Includes historical overpayment refunds');
+ metric('Recorded processor fees',money(fees),unknownFees?'Some fees unknown':'Recorded actual fees');
+ metric('Recorded net proceeds',money(gross-refunds-fees),'Not bank reconciled'+(unknownFees?' · incomplete fees':''));
+ metric('Unresolved refund difference',money(discrepancy),'Not intentional revenue');
+ metric('Outstanding invoices',money(invoices.filter(i=>['unpaid','partially_paid'].includes(i.invoice_status)).reduce((n,i)=>n+Math.max(0,Number(i.total_amount)-net(i.id)),0)),'Issued invoices only');
+ moduleButton('Membership & Dues','View annual membership records',()=>showTable('Membership & Dues',[['Local',m=>localName(m.local_id)],['Status','membership_status'],['Dues-paying members','dues_paying_members'],['Historical or standard charge',m=>fmt(m.effective_dues_amount)]],memberships));
+ moduleButton('Events & Registration','View registrations for published events',()=>showTable('Events & Registration',[['Local',r=>localName(r.local_id)],['Status','registration_status'],['Listed','attendee_count'],['Historical purchased',r=>r.historical_purchased_quantity??'—'],['Charge',r=>fmt(r.effective_registration_amount)],['Review',r=>r.reconciliation_required?'Required':'—']],regs));
+ moduleButton('Financial Management','View invoices and receipts before processor fees',()=>showTable('Financial Management',[['Invoice','invoice_number'],['Type','invoice_type'],['Status','invoice_status'],['Total',i=>money(i.total_amount)],['Received less refunds',i=>money(net(i.id))]],invoices));
+ moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
+ moduleButton('Reconciliation Center',queue.length+' issues · includes unassigned-year items',()=>showTable('Reconciliation Center',[['Priority','priority'],['Local','local_number'],['Issue','issue_type'],['Reference',q=>fmt(q.reference_amount)],['Details','issue_description']],queue,'Reference amounts are not confirmed outstanding balances. Read-only review queue.'));
  moduleButton('Attendee roster','Load attendees for selected year',async()=>{const token=loadVersion;try{const a=await rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in');if(token===loadVersion&&staffRole===role)showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],a.filter(a=>regIds.has(a.registration_id)))}catch{if(token===loadVersion)msg('Unable to load attendee roster.')}});
  moduleButton('Sponsors & Partners','Under development — no sponsor records loaded');
  moduleButton('Reports & Exports','Under development');
