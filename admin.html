@@ -247,11 +247,13 @@ async function loadDashboard(){
  const root=$('detailrows');const panel=node('div');root.replaceChildren(panel);panel.append(node('p','Loading sponsor records…'));
  const current=()=>token===reviewVersion&&v===loadVersion&&staffRole===role&&root.contains(panel);
  try{
- const [profiles,commitments]=await Promise.all([
+ const [profiles,commitments,allCommitmentOwners]=await Promise.all([
  rows('sponsors','id,business_name,representative_name,email,phone,billing_address,website,notes,is_active'),
- rows('sponsorships','id,sponsor_id,event_id,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year))
+ rows('sponsorships','id,sponsor_id,event_id,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year)),
+ rows('sponsorships','id,sponsor_id')
  ]);
  if(!current())return;
+ const committedSponsors=new Set(allCommitmentOwners.map(s=>s.sponsor_id));
  const confirmed=commitments.filter(s=>s.sponsorship_status==='confirmed');
  const names=new Map(profiles.map(s=>[s.id,s.business_name]));
  const summary=node('div',undefined,'metrics');
@@ -350,6 +352,29 @@ async function loadDashboard(){
  }catch{uncertain=true;if(current()&&panel.contains(form)){feedback.textContent='Unable to confirm deletion. Return to Sponsor Management and verify before retrying.';cancel.textContent='Return to Sponsor Management';cancel.onclick=showSponsors}}finally{busy=false;remove.disabled=uncertain;cancel.disabled=false;reason.disabled=uncertain;confirm.disabled=uncertain}
  };
  }
+ function confirmDeleteSponsor(profile){
+ if(!current()||!profile||committedSponsors.has(profile.id))return;
+ const form=node('form',undefined,'tile');
+ form.append(node('h3','Delete Sponsor Profile'),node('p',profile.business_name),node('p',profile.representative_name+' | '+profile.email),node('p','Profile status: '+(profile.is_active?'Active':'Inactive')),node('p','This permanently deletes the sponsor profile. Sponsors with commitments in any year cannot be deleted. The original profile and your reason will be retained in the audit log.'));
+ const label=node('label','Reason for deletion');const reason=node('textarea');reason.required=true;label.append(reason);form.append(label);
+ const confirmLabel=node('label');const confirm=node('input');confirm.type='checkbox';confirm.required=true;confirmLabel.append(confirm,document.createTextNode(' I confirm deletion of this specific sponsor profile.'));form.append(confirmLabel);
+ const feedback=node('p');feedback.setAttribute('role','status');
+ const remove=node('button','Permanently Delete Sponsor Profile');remove.type='submit';
+ const cancel=node('button','Cancel','secondary');cancel.type='button';cancel.onclick=()=>showSponsorDetail(null,profile);
+ form.append(feedback,remove,cancel);panel.replaceChildren(form);
+ let busy=false,uncertain=false;
+ form.onsubmit=async e=>{
+ e.preventDefault();if(busy||uncertain||!current()||!panel.contains(form))return;
+ if(!reason.value.trim()||!confirm.checked){feedback.textContent='A reason and confirmation are required.';return}
+ busy=true;remove.disabled=true;cancel.disabled=true;reason.disabled=true;confirm.disabled=true;feedback.textContent='Deleting…';
+ try{
+ const {data,error}=await db.rpc('delete_sponsor',{p_sponsor_id:profile.id,p_reason:reason.value.trim()});
+ if(!current()||!panel.contains(form))return;
+ if(error||!data?.success){const allowed=['Unauthorized sponsor deletion access','A deletion reason is required','Sponsor not found','Sponsors with existing commitments cannot be deleted. Deactivate the sponsor instead.'];feedback.textContent=allowed.includes(error?.message)?error.message:'Unable to confirm deletion. Return to Sponsor Management and verify before retrying.';uncertain=true;cancel.textContent='Return to Sponsor Management';cancel.onclick=showSponsors;return}
+ await showSponsors();
+ }catch{uncertain=true;if(current()&&panel.contains(form)){feedback.textContent='Unable to confirm deletion. Return to Sponsor Management and verify before retrying.';cancel.textContent='Return to Sponsor Management';cancel.onclick=showSponsors}}finally{busy=false;remove.disabled=uncertain;cancel.disabled=false;reason.disabled=uncertain;confirm.disabled=uncertain}
+ };
+ }
  function showSponsorDetail(s,standalone){
  if(!current())return;
  const profile=standalone??profiles.find(p=>p.id===s?.sponsor_id);
@@ -367,6 +392,7 @@ async function loadDashboard(){
  if(profile?.is_active){const addCommitment=node('button','Add Sponsorship');addCommitment.onclick=()=>editCommitment(profile,null);details.append(addCommitment);
  if(s&&!invoice){const editCommitmentButton=node('button','Edit Sponsorship','secondary');editCommitmentButton.onclick=()=>editCommitment(profile,s);details.append(editCommitmentButton)}
  }else if(profile){details.append(node('small','Activate this sponsor before adding or editing commitments.'))}
+ if(profile&&!s&&!committedSponsors.has(profile.id)){const removeProfile=node('button','Delete Sponsor Profile','secondary');removeProfile.onclick=()=>confirmDeleteSponsor(profile);details.append(removeProfile);}else if(profile){details.append(node('small','Sponsor profiles with commitments in any year cannot be deleted. Deactivate the profile instead.'));}
  if(s&&!invoice){const remove=node('button','Delete Sponsorship','secondary');remove.onclick=()=>confirmDeleteCommitment(profile,s);details.append(remove);}
  if(invoice)details.append(node('p','Invoiced sponsorships require a financial correction.','muted'));
  details.append(node('small','Invoice generation and payment entry are not yet enabled.'));
