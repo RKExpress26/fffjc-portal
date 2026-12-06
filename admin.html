@@ -375,6 +375,21 @@ async function loadDashboard(){
  }catch{uncertain=true;if(current()&&panel.contains(form)){feedback.textContent='Unable to confirm deletion. Return to Sponsor Management and verify before retrying.';cancel.textContent='Return to Sponsor Management';cancel.onclick=showSponsors}}finally{busy=false;remove.disabled=uncertain;cancel.disabled=false;reason.disabled=uncertain;confirm.disabled=uncertain}
  };
  }
+ function generateSponsorInvoice(profile,s){
+ if(!current()||!profile?.is_active||s?.sponsorship_status!=='confirmed'||invoices.some(i=>i.sponsorship_id===s.id))return;
+ const form=node('form',undefined,'tile');form.append(node('h3','Generate Sponsorship Invoice'),node('p',profile.business_name+' · '+year+' · '+s.sponsorship_level),node('p','Invoice amount: '+money(Number(s.contribution_amount))),node('p','This creates an unpaid invoice. No email or payment will be initiated.'));
+ const label=node('label','Preferred payment method');label.htmlFor='sponsor-invoice-method';const method=node('select');method.id='sponsor-invoice-method';method.required=true;
+ for(const [value,name] of [['','Select payment method'],['stripe','Stripe (payment link not yet enabled)'],['check','Check'],['bank_transfer','Bank transfer']]){const o=node('option',name);o.value=value;method.append(o)}
+ const confirm=node('input');confirm.type='checkbox';confirm.required=true;confirm.id='sponsor-invoice-confirm';const cl=node('label','I confirm the sponsorship and invoice amount.');cl.htmlFor=confirm.id;
+ const submit=node('button','Generate Invoice');submit.type='submit';const cancel=node('button','Cancel','secondary');cancel.type='button';cancel.onclick=()=>showSponsorDetail(s);const feedback=node('p');feedback.setAttribute('role','status');
+ form.append(label,method,confirm,cl,submit,cancel,feedback);panel.replaceChildren(form);
+ let busy=false;
+ form.onsubmit=async e=>{e.preventDefault();if(busy||!current()||!confirm.checked||!['stripe','check','bank_transfer'].includes(method.value))return;busy=true;submit.disabled=cancel.disabled=method.disabled=confirm.disabled=true;feedback.textContent='Generating invoice…';
+ try{const {data,error}=await db.rpc('officer_create_sponsorship_invoice',{p_sponsorship_id:s.id,p_payment_method:method.value});if(!current())return;if(error||!data?.success)throw Error(error?.message??'Unconfirmed result');
+ const number=data.invoice_number;await loadDashboard();if(loadVersion===v+1&&staffRole===role&&Number($('year').value)===year)msg('Invoice '+number+' generated. Open Sponsors & Partners or Financial Management to review.');
+ }catch(err){if(!current())return;const allowed=['Unauthorized invoice generation access','Invalid payment method','Sponsorship not found','Sponsorship must be confirmed','Invalid or inactive sponsor','An invoice already exists for this sponsorship'];feedback.textContent=(allowed.includes(err.message)?err.message:'Invoice generation could not be confirmed.')+' Refresh financial records before retrying.';cancel.disabled=false;cancel.textContent='Refresh financial records';cancel.onclick=loadDashboard;}
+ };
+ }
  function showSponsorDetail(s,standalone){
  if(!current())return;
  const profile=standalone??profiles.find(p=>p.id===s?.sponsor_id);
@@ -395,7 +410,8 @@ async function loadDashboard(){
  if(profile&&!s&&!committedSponsors.has(profile.id)){const removeProfile=node('button','Delete Sponsor Profile','secondary');removeProfile.onclick=()=>confirmDeleteSponsor(profile);details.append(removeProfile);}else if(profile){details.append(node('small','Sponsor profiles with commitments in any year cannot be deleted. Deactivate the profile instead.'));}
  if(s&&!invoice){const remove=node('button','Delete Sponsorship','secondary');remove.onclick=()=>confirmDeleteCommitment(profile,s);details.append(remove);}
  if(invoice)details.append(node('p','Invoiced sponsorships require a financial correction.','muted'));
- details.append(node('small','Invoice generation and payment entry are not yet enabled.'));
+ if(s&&!invoice&&profile?.is_active&&s.sponsorship_status==='confirmed'){const generate=node('button','Generate Invoice');generate.onclick=()=>generateSponsorInvoice(profile,s);details.append(generate);}
+ details.append(node('small','Payment entry and Stripe payment links are not yet enabled.'));
  panel.replaceChildren(back,details);
  }
  }catch{if(current())panel.replaceChildren(node('p','Unable to load sponsor records. Refresh and retry.'));}
