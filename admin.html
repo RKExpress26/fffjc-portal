@@ -298,6 +298,35 @@ async function loadDashboard(){
  }catch{if(current()&&panel.contains(form))feedback.textContent='Unable to confirm save. Refresh and verify before retrying.'}finally{busy=false;save.disabled=false;cancel.disabled=false}
  };
  }
+ function editCommitment(profile,s){
+ if(!current()||!profile?.is_active)return;
+ const form=node('form',undefined,'tile');form.append(node('h3',s?'Edit Sponsorship':'Add Sponsorship'),node('p',profile.business_name+' · Operating year '+year));
+ const fields={};
+ for(const [key,label,type,required] of [['sponsorship_level','Sponsorship level','text',true],['contribution_amount','Contribution amount ($)','number',true],['expected_payment_date','Expected payment date','date',false],['notes','Payment arrangements / notes','textarea',false]]){
+ const l=node('label',label),input=node(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;input.required=required;input.value=s?.[key]??'';input.id='commitment-field-'+key;l.htmlFor=input.id;fields[key]=input;
+ if(key==='contribution_amount'){input.min='0.01';input.max='9999999999.99';input.step='0.01'}
+ form.append(l,input);
+ }
+ function choice(id,label,options,value){const l=node('label',label),select=node('select');select.id=id;l.htmlFor=id;for(const [val,name] of options){const o=node('option',name);o.value=val;select.append(o)}select.value=value;form.append(l,select);return select}
+ const eventOptions=[['','General sponsorship (no event)'],...events.map(e=>[e.id,e.event_name])];
+ if(s?.event_id&&!events.some(e=>e.id===s.event_id))eventOptions.push([s.event_id,'Existing event (details unavailable)']);
+ const event=choice('commitment-event','Associated event',eventOptions,s?.event_id??'');
+ const status=choice('commitment-status','Commitment status',[['pending','Pending'],['confirmed','Confirmed'],['declined','Declined'],['cancelled','Cancelled']],s?.sponsorship_status??'pending');
+ const feedback=node('p');feedback.setAttribute('role','status');
+ const save=node('button','Save Sponsorship');save.type='submit';const cancel=node('button','Cancel','secondary');cancel.type='button';cancel.onclick=()=>showSponsorDetail(s,profile);
+ form.append(node('small','Saving does not generate an invoice or send an email.'),save,cancel,feedback);panel.replaceChildren(form);
+ let busy=false,uncertain=false;
+ form.onsubmit=async e=>{e.preventDefault();if(busy||uncertain||!current()||!panel.contains(form))return;
+ if(!fields.sponsorship_level.value.trim()){feedback.textContent='Sponsorship level is required.';return}
+ busy=true;save.disabled=true;cancel.disabled=true;feedback.textContent='Saving sponsorship…';
+ try{
+ const {data,error}=await db.rpc('save_sponsorship',{p_sponsorship_id:s?.id??null,p_sponsor_id:profile.id,p_sponsorship_year:year,p_sponsorship_level:fields.sponsorship_level.value,p_contribution_amount:fields.contribution_amount.value,p_sponsorship_status:status.value,p_event_id:event.value||null,p_expected_payment_date:fields.expected_payment_date.value||null,p_notes:fields.notes.value});
+ if(!current()||!panel.contains(form))return;
+ if(error||!data?.success){const allowed=['Unauthorized sponsorship management access','Invalid sponsorship year','Sponsorship level is required','Invalid contribution amount','Invalid sponsorship status','Invalid expected payment date','Sponsorship not found','Cannot change the sponsor of an existing commitment','Invoiced sponsorships require a financial correction','Invalid or inactive sponsor','Event does not match the sponsorship year'];if(allowed.includes(error?.message)){feedback.textContent=error.message;return}uncertain=true;feedback.textContent='Unable to confirm save. Return to Sponsor Management and verify before retrying.';cancel.onclick=showSponsors;return}
+ await showSponsors();
+ }catch{uncertain=true;if(current()&&panel.contains(form)){feedback.textContent='Unable to confirm save. Return to Sponsor Management and verify before retrying.';cancel.onclick=showSponsors}}finally{busy=false;save.disabled=uncertain;cancel.disabled=false}
+ };
+ }
  function showSponsorDetail(s,standalone){
  if(!current())return;
  const profile=standalone??profiles.find(p=>p.id===s?.sponsor_id);
@@ -311,7 +340,12 @@ async function loadDashboard(){
  field('Profile status',profile?profile.is_active?'Active':'Inactive':'Unknown');
  field('Profile notes',profile?.notes);if(profile){const edit=node('button','Edit Sponsor');edit.onclick=()=>editSponsor(profile);details.append(edit);}if(s){field('Operating year',year);field('Event',event?.event_name??(s.event_id?'Event details unavailable':'General sponsorship'));field('Sponsorship level',s.sponsorship_level);field('Commitment',money(Number(s.contribution_amount)));field('Commitment status',s.sponsorship_status);field('Expected payment date',s.expected_payment_date);field('Payment arrangements / notes',s.notes);
  field('Invoice',invoice?.invoice_number??'Not generated');field('Invoice status',invoice?.invoice_status??'No invoice');field('Recorded payments',money(invoice?net(invoice.id):0));
- }else{field('Annual commitment','No commitment for '+year);}details.append(node('small','Annual commitment editing, invoice generation and payment entry are not yet enabled.'));
+  }else{field('Annual commitment','No commitment for '+year);}
+ if(profile?.is_active){const addCommitment=node('button','Add Sponsorship');addCommitment.onclick=()=>editCommitment(profile,null);details.append(addCommitment);
+ if(s&&!invoice){const editCommitmentButton=node('button','Edit Sponsorship','secondary');editCommitmentButton.onclick=()=>editCommitment(profile,s);details.append(editCommitmentButton)}
+ }else if(profile){details.append(node('small','Activate this sponsor before adding or editing commitments.'))}
+ if(invoice)details.append(node('p','Invoiced sponsorships require a financial correction.','muted'));
+ details.append(node('small','Invoice generation and payment entry are not yet enabled.'));
  panel.replaceChildren(back,details);
  }
  }catch{if(current())panel.replaceChildren(node('p','Unable to load sponsor records. Refresh and retry.'));}
