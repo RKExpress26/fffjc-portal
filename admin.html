@@ -240,7 +240,36 @@ async function loadDashboard(){
  moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
  moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt));
  moduleButton('Attendee roster','Load attendees for selected year',async()=>{const token=loadVersion;try{const a=await rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in');if(token===loadVersion&&staffRole===role)showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],a.filter(a=>regIds.has(a.registration_id)))}catch{if(token===loadVersion)msg('Unable to load attendee roster.')}});
- moduleButton('Sponsors & Partners','Under development — no sponsor records loaded');
+ moduleButton('Sponsors & Partners','View annual sponsorship commitments',showSponsors);
+ async function showSponsors(){
+ const token=++reviewVersion;
+ showTable('Sponsor Management',[],[],'Operating year '+year+' · Read-only sponsorship commitments.');
+ const root=$('detailrows');const panel=node('div');root.replaceChildren(panel);panel.append(node('p','Loading sponsor records…'));
+ const current=()=>token===reviewVersion&&v===loadVersion&&staffRole===role&&root.contains(panel);
+ try{
+ const [profiles,commitments]=await Promise.all([
+ rows('sponsors','id,business_name'),
+ rows('sponsorships','id,sponsor_id,sponsorship_level,contribution_amount,sponsorship_status',q=>q.eq('sponsorship_year',year))
+ ]);
+ if(!current())return;
+ const confirmed=commitments.filter(s=>s.sponsorship_status==='confirmed');
+ const names=new Map(profiles.map(s=>[s.id,s.business_name]));
+ const summary=node('div',undefined,'metrics');
+ const sponsorInvoices=invoices.filter(i=>i.invoice_type==='sponsor'&&i.invoice_status!=='void');
+ const received=sponsorInvoices.reduce((n,i)=>n+Math.round(net(i.id)*100),0)/100;
+ const total=sum(confirmed,'contribution_amount');
+ for(const [label,value,note] of [['Confirmed sponsors',new Set(confirmed.map(s=>s.sponsor_id)).size,'Unique businesses'],['Total commitments',money(total),'Confirmed commitments'],['Recorded payments',money(received),'Successful payments less refunds · non-void sponsor invoices'],['Commitments less recorded payments',money(total-received),'Not a reconciled balance']]){
+ const tile=node('div',undefined,'tile');tile.append(node('small',label),node('div',value,'metric'),node('small',note));summary.append(tile);
+ }
+ panel.replaceChildren(summary,node('p','Payment arrangements and actual bank receipts may differ from recorded payments.','muted'));
+ const sorted=[...commitments].sort((a,b)=>(names.get(a.sponsor_id)??'').localeCompare(names.get(b.sponsor_id)??''));
+ if(!sorted.length)panel.append(node('p','No sponsorship commitments for this year.'));
+ for(const s of sorted){
+ const tile=node('div',undefined,'tile');tile.style.marginTop='10px';
+ tile.append(node('strong',names.get(s.sponsor_id)??'Sponsor unavailable'),node('p',s.sponsorship_level),node('div',money(Number(s.contribution_amount)),'metric'),node('small','Commitment status: '+s.sponsorship_status));panel.append(tile);
+ }
+ }catch{if(current())panel.replaceChildren(node('p','Unable to load sponsor records. Refresh and retry.'));}
+ }
  moduleButton('Reports & Exports','Under development');
  if(role==='administrator')moduleButton('Administration','Under development — staff and pricing controls');
  }else{
