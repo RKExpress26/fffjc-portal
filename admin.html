@@ -243,12 +243,12 @@ async function loadDashboard(){
  moduleButton('Sponsors & Partners','View annual sponsorship commitments',showSponsors);
  async function showSponsors(){
  const token=++reviewVersion;
- showTable('Sponsor Management',[],[],'Operating year '+year+' · Read-only sponsorship commitments.');
+ showTable('Sponsor Management',[],[],'Operating year '+year+' · Sponsor profiles and annual commitments.');
  const root=$('detailrows');const panel=node('div');root.replaceChildren(panel);panel.append(node('p','Loading sponsor records…'));
  const current=()=>token===reviewVersion&&v===loadVersion&&staffRole===role&&root.contains(panel);
  try{
  const [profiles,commitments]=await Promise.all([
- rows('sponsors','id,business_name,representative_name,email,phone,billing_address,website,is_active'),
+ rows('sponsors','id,business_name,representative_name,email,phone,billing_address,website,notes,is_active'),
  rows('sponsorships','id,sponsor_id,event_id,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year))
  ]);
  if(!current())return;
@@ -262,26 +262,56 @@ async function loadDashboard(){
  const tile=node('div',undefined,'tile');tile.append(node('small',label),node('div',value,'metric'),node('small',note));summary.append(tile);
  }
  panel.replaceChildren(summary,node('p','Payment arrangements and actual bank receipts may differ from recorded payments.','muted'));
+ const add=node('button','Add Sponsor');add.onclick=()=>editSponsor(null);panel.append(add);
  const sorted=[...commitments].sort((a,b)=>(names.get(a.sponsor_id)??'').localeCompare(names.get(b.sponsor_id)??''));
  if(!sorted.length)panel.append(node('p','No sponsorship commitments for this year.'));
  for(const s of sorted){
  const tile=node('div',undefined,'tile');tile.style.marginTop='10px';
  tile.append(node('strong',names.get(s.sponsor_id)??'Sponsor unavailable'),node('p',s.sponsorship_level),node('div',money(Number(s.contribution_amount)),'metric'),node('small','Commitment status: '+s.sponsorship_status));const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(s);tile.append(b);panel.append(tile);
  }
- function showSponsorDetail(s){
+ for(const profile of profiles.filter(p=>!commitments.some(s=>s.sponsor_id===p.id)).sort((a,b)=>a.business_name.localeCompare(b.business_name))){
+ const tile=node('div',undefined,'tile');tile.append(node('strong',profile.business_name),node('p','No commitment for '+year+' · '+(profile.is_active?'Active':'Inactive')));
+ const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(null,profile);tile.append(b);panel.append(tile);
+ }
+ function editSponsor(profile){
  if(!current())return;
- const profile=profiles.find(p=>p.id===s.sponsor_id);
- const invoice=invoices.find(i=>i.sponsorship_id===s.id&&i.invoice_type==='sponsor');
- const event=events.find(e=>e.id===s.event_id);
+ const form=node('form',undefined,'tile');form.append(node('h3',profile?'Edit Sponsor':'Add Sponsor'));
+ const fields={};
+ for(const [key,label,type,required] of [['business_name','Business name','text',true],['representative_name','Representative','text',true],['email','Email','email',true],['phone','Phone','tel',false],['billing_address','Billing address','textarea',false],['website','Website','text',false],['notes','Profile notes','textarea',false]]){
+ const l=node('label',label);const input=node(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;input.required=required;input.value=profile?.[key]??'';input.id='sponsor-field-'+key;l.htmlFor=input.id;fields[key]=input;form.append(l,input);
+ }
+ const label=node('label','Profile status');const status=node('select');status.id='sponsor-profile-status';label.htmlFor=status.id;
+ for(const [value,name] of [['true','Active'],['false','Inactive']]){const o=node('option',name);o.value=value;status.append(o)}status.value=profile?.is_active===false?'false':'true';form.append(label,status);
+ const feedback=node('p');feedback.setAttribute('role','status');
+ const save=node('button','Save Sponsor');save.type='submit';const cancel=node('button','Cancel','secondary');cancel.type='button';cancel.onclick=showSponsors;
+ form.append(save,cancel,feedback);panel.replaceChildren(form);
+ let busy=false;
+ form.onsubmit=async e=>{e.preventDefault();if(busy||!current()||!panel.contains(form))return;
+ if(!fields.business_name.value.trim()||!fields.representative_name.value.trim()){feedback.textContent='Business name and representative are required.';return}
+ busy=true;save.disabled=true;cancel.disabled=true;feedback.textContent='Saving sponsor…';
+ try{
+ const payload={p_sponsor_id:profile?.id??null,p_is_active:status.value==='true'};for(const [key,input] of Object.entries(fields))payload['p_'+key]=input.value;
+ const {data,error}=await db.rpc('save_sponsor',payload);
+ if(!current()||!panel.contains(form))return;
+ if(error||!data?.success){const allowed=['Unauthorized sponsor management access','Business name is required','Representative name is required','Email address is required','Invalid email address','Sponsor status is required','A sponsor with this business name already exists','Sponsor not found'];feedback.textContent=error?.code==='23505'?'A sponsor with this business name already exists':allowed.includes(error?.message)?error.message:'Unable to save sponsor. Refresh and verify before retrying.';return}
+ await showSponsors();
+ }catch{if(current()&&panel.contains(form))feedback.textContent='Unable to confirm save. Refresh and verify before retrying.'}finally{busy=false;save.disabled=false;cancel.disabled=false}
+ };
+ }
+ function showSponsorDetail(s,standalone){
+ if(!current())return;
+ const profile=standalone??profiles.find(p=>p.id===s?.sponsor_id);
+ const invoice=s?invoices.find(i=>i.sponsorship_id===s.id&&i.invoice_type==='sponsor'):null;
+ const event=s?events.find(e=>e.id===s.event_id):null;
  const back=node('button','Back to Sponsor Management','secondary');back.onclick=showSponsors;
  const details=node('div',undefined,'tile');
  details.append(node('h3',profile?.business_name??'Sponsor unavailable'));
  const field=(label,value)=>{details.append(node('small',label),node('p',value??'Not provided'));};
  field('Representative',profile?.representative_name);field('Email',profile?.email);field('Phone',profile?.phone);field('Billing address',profile?.billing_address);field('Website',profile?.website);
  field('Profile status',profile?profile.is_active?'Active':'Inactive':'Unknown');
- field('Operating year',year);field('Event',event?.event_name??(s.event_id?'Event details unavailable':'General sponsorship'));field('Sponsorship level',s.sponsorship_level);field('Commitment',money(Number(s.contribution_amount)));field('Commitment status',s.sponsorship_status);field('Expected payment date',s.expected_payment_date);field('Payment arrangements / notes',s.notes);
+ field('Profile notes',profile?.notes);if(profile){const edit=node('button','Edit Sponsor');edit.onclick=()=>editSponsor(profile);details.append(edit);}if(s){field('Operating year',year);field('Event',event?.event_name??(s.event_id?'Event details unavailable':'General sponsorship'));field('Sponsorship level',s.sponsorship_level);field('Commitment',money(Number(s.contribution_amount)));field('Commitment status',s.sponsorship_status);field('Expected payment date',s.expected_payment_date);field('Payment arrangements / notes',s.notes);
  field('Invoice',invoice?.invoice_number??'Not generated');field('Invoice status',invoice?.invoice_status??'No invoice');field('Recorded payments',money(invoice?net(invoice.id):0));
- details.append(node('small','Read-only. Invoice generation, editing and payment entry are not yet enabled.'));
+ }else{field('Annual commitment','No commitment for '+year);}details.append(node('small','Annual commitment editing, invoice generation and payment entry are not yet enabled.'));
  panel.replaceChildren(back,details);
  }
  }catch{if(current())panel.replaceChildren(node('p','Unable to load sponsor records. Refresh and retry.'));}
