@@ -249,7 +249,18 @@ async function loadDashboard(){
  field('Invoice type',i.invoice_type);field('Operating year',i.invoice_year);field('Payee',i.payee_name);field('Email',i.payee_email);field('Billing address',[i.billing_address_line_1,i.billing_address_line_2,[i.billing_city,i.billing_state_province,i.billing_postal_code].filter(Boolean).join(' '),i.billing_country].filter(Boolean).join(' · ')||null);
  field('Currency',i.currency);field('Subtotal',money(Number(i.subtotal)));field('Invoice processing fee',money(Number(i.processing_fee)));field('Invoice total',money(Number(i.total_amount)));field('Invoice status',i.invoice_status);field('Preferred payment method',i.preferred_payment_method.replaceAll('_',' '));
  field(i.is_historical_import?'System issue date (imported record)':'Issued date (Eastern)',stamp(i.issued_at));if(i.is_historical_import)field('Original invoice date (Eastern)',stamp(i.original_invoice_date));field('Due date',i.due_date);field('Recorded paid timestamp (Eastern)',stamp(i.paid_at));
- panel.replaceChildren(back,detail,node('small','Read-only invoice details. Itemized charges and payment history will be added next.'));
+ const items=await rows('invoice_items','id,description,quantity,unit_price,line_total,created_at',q=>q.eq('invoice_id',id));
+ if(!current())return;
+ const itemPanel=node('div',undefined,'tile');itemPanel.append(node('h3','Itemized Charges'));
+ if(!items.length)itemPanel.append(node('p','No invoice line items found. Financial review required.'));
+ else{
+ const table=node('table'),head=node('thead'),hr=node('tr');for(const label of ['Description','Quantity','Unit price','Line total'])hr.append(node('th',label));head.append(hr);table.append(head);const body=node('tbody');
+ for(const item of [...items].sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at))||a.id.localeCompare(b.id))){const tr=node('tr');for(const value of [item.description,item.quantity,money(Number(item.unit_price)),money(Number(item.line_total))])tr.append(node('td',value));body.append(tr)}table.append(body);const scroll=node('div');scroll.style.overflowX='auto';scroll.append(table);itemPanel.append(scroll);
+ }
+ const itemCents=items.reduce((n,item)=>n+Math.round(Number(item.line_total)*100),0);
+ itemPanel.append(node('p','Line item total: '+money(itemCents/100)),node('p','Invoice subtotal: '+money(Number(i.subtotal))),node('p','Invoice processing fee: '+money(Number(i.processing_fee))),node('strong','Invoice total: '+money(Number(i.total_amount))));
+ if(itemCents!==Math.round(Number(i.subtotal)*100))itemPanel.append(node('p','Line item total differs from invoice subtotal. Financial review required.'));
+ panel.replaceChildren(back,detail,itemPanel,node('small','Read-only invoice details. Payment history will be added next.'));
  }catch{if(current())panel.replaceChildren(back,node('p','Unable to load invoice details. Return to financial records and retry.'))}
  }
  search.oninput=render;render();
