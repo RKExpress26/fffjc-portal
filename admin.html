@@ -168,9 +168,9 @@ async function loadDashboard(){
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
  privileged?rows('memberships','id,local_id,membership_year,membership_status,dues_paying_members,effective_dues_amount',q=>q.eq('membership_year',year)):Promise.resolve([]),
  privileged?rows('registrations','id,event_id,local_id,registration_status,attendee_count,effective_registration_amount,historical_purchased_quantity,is_historical_import,reconciliation_required'):Promise.resolve([]),
- privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id',q=>q.eq('invoice_year',year)):Promise.resolve([]),
+ privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id,local_id,payee_name,original_invoice_date,issued_at',q=>q.eq('invoice_year',year)):Promise.resolve([]),
  privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee'):Promise.resolve([]),
- privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required'):Promise.resolve([]),
+ privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date'):Promise.resolve([]),
  privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
  privileged?rows('attendees','id,registration_id,attendee_status'):Promise.resolve([])
  ]);
@@ -212,7 +212,31 @@ async function loadDashboard(){
  metric('Outstanding invoices',money(invoices.filter(i=>['unpaid','partially_paid'].includes(i.invoice_status)).reduce((n,i)=>n+Math.max(0,Number(i.total_amount)-net(i.id)),0)),'Issued invoices only');
  moduleButton('Membership & Dues','View annual membership records',()=>showTable('Membership & Dues',[['Local',m=>localName(m.local_id)],['Status','membership_status'],['Dues-paying members','dues_paying_members'],['Historical or standard charge',m=>fmt(m.effective_dues_amount)]],memberships));
  moduleButton('Events & Registration','View registrations for published events',()=>showTable('Events & Registration',[['Local',r=>localName(r.local_id)],['Status','registration_status'],['Listed','attendee_count'],['Historical purchased',r=>r.historical_purchased_quantity??'—'],['Charge',r=>fmt(r.effective_registration_amount)],['Review',r=>r.reconciliation_required?'Required':'—']],regs));
- moduleButton('Financial Management','View invoices and receipts before processor fees',()=>showTable('Financial Management',[['Invoice','invoice_number'],['Type','invoice_type'],['Status','invoice_status'],['Total',i=>money(i.total_amount)],['Received less refunds',i=>money(net(i.id))]],invoices));
+ moduleButton('Financial Management','Master record · Dues · Events · Sponsors',()=>showFinance());
+ function showFinance(){
+ const root=$('detailrows');showTable('Financial Management',[],[],'Reporting year '+year+' · Read-only financial records.');root.replaceChildren();
+ const nav=node('div'),summary=node('div'),results=node('div'),search=node('input');search.type='search';search.placeholder='Search invoice, local or payer';search.setAttribute('aria-label','Search financial records');search.style.width='100%';
+ let mode='all',sort='date',ascending=false;
+ const tabs=[['all','All Records'],['dues','Dues Record'],['event','Events Record'],['sponsor','Sponsors Record']];
+ const buttons=tabs.map(([key,label])=>{const b=node('button',label,'secondary');b.style.margin='4px';b.onclick=()=>{mode=key;render()};nav.append(b);return b});
+ root.append(nav,summary,search,results);
+ const entries=invoices.map(i=>({invoice:i.invoice_number,local:localName(i.local_id),payer:i.payee_name??'',type:i.invoice_type,date:i.original_invoice_date??i.issued_at,status:i.invoice_status,amount:Number(i.total_amount),gross:sum(selectedPayments.filter(p=>p.invoice_id===i.id&&p.transaction_type==='payment'),'amount'),refund:sum(selectedPayments.filter(p=>p.invoice_id===i.id&&p.transaction_type==='refund'),'amount'),fee:sum(selectedPayments.filter(p=>p.invoice_id===i.id),'actual_processing_fee'),unknown:selectedPayments.some(p=>p.invoice_id===i.id&&p.actual_processing_fee==null)})).concat(over.map(o=>({invoice:'No invoice — overpayment',local:localName(o.local_id),payer:'',type:'event',date:o.original_charge_date,status:o.refund_reconciliation_required?'Refund review required':Number(o.refunded_amount)===Number(o.original_amount)?'Refunded':'Partially refunded',amount:null,gross:Number(o.original_amount),refund:Number(o.refunded_amount),fee:Number(o.actual_processing_fee??0),unknown:o.actual_processing_fee==null})));
+ const fields=[['Invoice','invoice'],['Local','local'],['Date','date'],['Type','type'],['Payer','payer'],['Invoice amount','amount'],['Status','status'],['Received','gross'],['Refunded','refund'],['Actual fees','fee'],['Net proceeds','net']];
+ function render(){
+ buttons.forEach((b,i)=>{b.setAttribute('aria-pressed',String(tabs[i][0]===mode));b.style.fontWeight=tabs[i][0]===mode?'bold':'normal';b.style.outline=tabs[i][0]===mode?'2px solid currentColor':''});
+ const q=search.value.trim().toLowerCase();
+ const list=entries.filter(e=>(mode==='all'||e.type===mode)&&[e.invoice,e.local,e.payer,e.status].some(x=>String(x).toLowerCase().includes(q))).map(e=>({...e,net:e.gross-e.refund-e.fee}));
+ list.sort((a,b)=>{const x=a[sort],y=b[sort];const c=typeof x==='number'&&typeof y==='number'?x-y:String(x??'').localeCompare(String(y??''));return ascending?c:-c});
+ summary.replaceChildren();const totals=node('div',undefined,'tile');totals.append(node('strong',tabs.find(t=>t[0]===mode)[1]+' · '+list.length+' records'),node('p','Gross: '+money(sum(list,'gross'))+' | Refunds: '+money(sum(list,'refund'))+' | Recorded fees: '+money(sum(list,'fee'))+' | Recorded net: '+money(sum(list,'net'))),node('small','Totals reflect current search. Net is not bank reconciled.'+(list.some(e=>e.unknown)?' Some fees are unknown.':'')));summary.append(totals);
+ results.replaceChildren();
+ if(mode==='sponsor'){results.append(node('p','Sponsor invoicing and payments are not yet integrated. No sponsorship totals available.'));return}
+ if(!list.length){results.append(node('p','No matching records.'));return}
+ const t=node('table'),h=node('thead'),hr=node('tr');
+ for(const [label,key] of fields){const th=node('th'),b=node('button',label+(sort===key?(ascending?' ↑':' ↓'):''),'secondary');b.onclick=()=>{ascending=sort===key?!ascending:true;sort=key;render()};th.append(b);hr.append(th)}h.append(hr);t.append(h);const body=node('tbody');
+ for(const e of list){const tr=node('tr');for(const [,key] of fields){let value=e[key];if(['amount','gross','refund','fee','net'].includes(key))value=value==null?'—':key==='fee'&&e.unknown?'Unknown / '+money(value):money(value);else if(key==='date')value=value?new Date(value).toLocaleDateString('en-US',{timeZone:'America/New_York'}):'—';tr.append(node('td',value??'—'))}body.append(tr)}t.append(body);results.style.overflowX='auto';results.append(t);
+ }
+ search.oninput=render;render();
+ }
  moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
  moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt));
  moduleButton('Attendee roster','Load attendees for selected year',async()=>{const token=loadVersion;try{const a=await rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in');if(token===loadVersion&&staffRole===role)showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],a.filter(a=>regIds.has(a.registration_id)))}catch{if(token===loadVersion)msg('Unable to load attendee roster.')}});
