@@ -168,7 +168,7 @@ async function loadDashboard(){
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
  privileged?rows('memberships','id,local_id,membership_year,membership_status,dues_paying_members,effective_dues_amount',q=>q.eq('membership_year',year)):Promise.resolve([]),
  privileged?rows('registrations','id,event_id,local_id,registration_status,attendee_count,effective_registration_amount,historical_purchased_quantity,is_historical_import,reconciliation_required'):Promise.resolve([]),
- privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id,local_id,payee_name,original_invoice_date,issued_at',q=>q.eq('invoice_year',year)):Promise.resolve([]),
+ privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id,local_id,payee_name,original_invoice_date,issued_at,sponsorship_id',q=>q.eq('invoice_year',year)):Promise.resolve([]),
  privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee'):Promise.resolve([]),
  privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date'):Promise.resolve([]),
  privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
@@ -248,8 +248,8 @@ async function loadDashboard(){
  const current=()=>token===reviewVersion&&v===loadVersion&&staffRole===role&&root.contains(panel);
  try{
  const [profiles,commitments]=await Promise.all([
- rows('sponsors','id,business_name'),
- rows('sponsorships','id,sponsor_id,sponsorship_level,contribution_amount,sponsorship_status',q=>q.eq('sponsorship_year',year))
+ rows('sponsors','id,business_name,representative_name,email,phone,billing_address,website,is_active'),
+ rows('sponsorships','id,sponsor_id,event_id,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year))
  ]);
  if(!current())return;
  const confirmed=commitments.filter(s=>s.sponsorship_status==='confirmed');
@@ -266,7 +266,23 @@ async function loadDashboard(){
  if(!sorted.length)panel.append(node('p','No sponsorship commitments for this year.'));
  for(const s of sorted){
  const tile=node('div',undefined,'tile');tile.style.marginTop='10px';
- tile.append(node('strong',names.get(s.sponsor_id)??'Sponsor unavailable'),node('p',s.sponsorship_level),node('div',money(Number(s.contribution_amount)),'metric'),node('small','Commitment status: '+s.sponsorship_status));panel.append(tile);
+ tile.append(node('strong',names.get(s.sponsor_id)??'Sponsor unavailable'),node('p',s.sponsorship_level),node('div',money(Number(s.contribution_amount)),'metric'),node('small','Commitment status: '+s.sponsorship_status));const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(s);tile.append(b);panel.append(tile);
+ }
+ function showSponsorDetail(s){
+ if(!current())return;
+ const profile=profiles.find(p=>p.id===s.sponsor_id);
+ const invoice=invoices.find(i=>i.sponsorship_id===s.id&&i.invoice_type==='sponsor');
+ const event=events.find(e=>e.id===s.event_id);
+ const back=node('button','Back to Sponsor Management','secondary');back.onclick=showSponsors;
+ const details=node('div',undefined,'tile');
+ details.append(node('h3',profile?.business_name??'Sponsor unavailable'));
+ const field=(label,value)=>{details.append(node('small',label),node('p',value??'Not provided'));};
+ field('Representative',profile?.representative_name);field('Email',profile?.email);field('Phone',profile?.phone);field('Billing address',profile?.billing_address);field('Website',profile?.website);
+ field('Profile status',profile?profile.is_active?'Active':'Inactive':'Unknown');
+ field('Operating year',year);field('Event',event?.event_name??(s.event_id?'Event details unavailable':'General sponsorship'));field('Sponsorship level',s.sponsorship_level);field('Commitment',money(Number(s.contribution_amount)));field('Commitment status',s.sponsorship_status);field('Expected payment date',s.expected_payment_date);field('Payment arrangements / notes',s.notes);
+ field('Invoice',invoice?.invoice_number??'Not generated');field('Invoice status',invoice?.invoice_status??'No invoice');field('Recorded payments',money(invoice?net(invoice.id):0));
+ details.append(node('small','Read-only. Invoice generation, editing and payment entry are not yet enabled.'));
+ panel.replaceChildren(back,details);
  }
  }catch{if(current())panel.replaceChildren(node('p','Unable to load sponsor records. Refresh and retry.'));}
  }
