@@ -4,11 +4,19 @@
 *{box-sizing:border-box}body{margin:0;background:#10243b;color:#fff;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:min(100%,460px);background:#192f48;border:1px solid #52647a;border-radius:16px;padding:32px;box-shadow:0 16px 48px #0004}header{text-align:center;border-bottom:1px solid #d5b46b;padding-bottom:20px}header img{width:112px;height:112px;object-fit:contain}h1{font-size:22px;margin:12px 0}h2{font-size:21px}p{line-height:1.5}small,.muted{color:#c0cbd8}label{display:block;margin:16px 0 6px}input{width:100%;padding:12px;background:#10243b;border:1px solid #8191a3;border-radius:7px;color:white;font:inherit}button{font:inherit;cursor:pointer;border:0;border-radius:7px;padding:12px;width:100%;margin-top:16px;background:#d5b46b;color:#10243b;font-weight:700}button.secondary{background:transparent;color:#e4c783;border:1px solid #8191a3}button:disabled{opacity:.5;cursor:wait}a{color:#e4c783}footer{text-align:center;margin-top:24px;border-top:1px solid #52647a;padding-top:18px;font-size:14px}#status{min-height:24px;color:#f3d79c;overflow-wrap:anywhere}[hidden]{display:none!important}
 main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.tile{border:1px solid #52647a;border-radius:10px;padding:16px;background:#10243b}.metric{font-size:30px;color:#e4c783;font-weight:700;margin:8px 0}.modules button{text-align:left;margin:0;background:#10243b;color:#fff;border:1px solid #52647a;min-height:100px}.modules button small{display:block;font-weight:400;margin-top:8px}.modules button:disabled{opacity:.65;cursor:default}.scroll{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{max-width:480px;overflow-wrap:anywhere;padding:10px;text-align:left;border-bottom:1px solid #52647a;white-space:normal}select{background:#10243b;color:white;padding:10px;border:1px solid #8191a3;border-radius:6px;font:inherit}@media(max-width:500px){main{padding:18px}body{padding:10px}}textarea{width:100%;padding:12px;background:#10243b;border:1px solid #8191a3;border-radius:7px;color:white;font:inherit;resize:vertical}#detailrows .tile{margin-bottom:10px;overflow-wrap:anywhere}.password-wrap{position:relative}.password-wrap input{padding-right:76px}.password-wrap button{position:absolute;right:4px;top:4px;width:auto;margin:0;padding:8px;background:transparent;color:#e4c783;font-size:14px}</style></head><body><main><header><img src="/assets/image-3ec5bada041f413d.png" alt="Federal Fire Fighters Joint Council emblem"><h1>Federal Fire Fighters Joint Council</h1><small>Two Nations. One Brotherhood.</small></header>
 <section id="login" hidden><h2>Administration Portal</h2><p class="muted">Secure staff access</p><form id="signin"><label for="email">Email address</label><input id="email" type="email" autocomplete="username" required><label for="password">Password</label><div class="password-wrap"><input id="password" type="password" autocomplete="current-password" required><button type="button" id="togglepass" aria-controls="password" aria-pressed="false">Show</button></div><button>Secure sign in</button></form><button id="forgot" class="secondary">Forgot your password?</button></section>
-<section id="recovery" hidden><h2>Reset password</h2><form id="reset"><label for="newpass">New password (at least 12 characters)</label><input id="newpass" type="password" minlength="12" autocomplete="new-password" required><button>Update password</button></form><button id="cancel" class="secondary">Cancel and sign out</button></section>
+<section id="recovery" hidden><h2 id="recoverytitle">Reset password</h2><p class="muted">Choose a password of at least 12 characters and enter it twice.</p><form id="reset"><label for="newpass">New password</label><div class="password-wrap"><input id="newpass" type="password" minlength="12" autocomplete="new-password" required><button type="button" id="togglenew" aria-controls="newpass" aria-pressed="false">Show</button></div><label for="confirmpass">Confirm new password</label><div class="password-wrap"><input id="confirmpass" type="password" minlength="12" autocomplete="new-password" required><button type="button" id="toggleconfirm" aria-controls="confirmpass" aria-pressed="false">Show</button></div><button id="savepass">Save password</button></form><button id="cancel" class="secondary">Cancel and sign out</button></section>
 <section id="dashboard" hidden><h2>Administration Dashboard</h2><p id="welcome"></p><p id="role"></p><p class="muted">Administrative development preview · Joint Council platform records only. Includes historical Jotform and Stripe records. Refund and bank payout reconciliation remain open.</p><label for="year">Operating year</label><select id="year"><option>2027</option><option>2028</option></select><button id="refresh" class="secondary">Refresh dashboard</button><div id="metrics" class="metrics" aria-live="polite"></div><h2>Management Center</h2><div id="modules" class="modules"></div><section id="detail" hidden><h2 id="detailtitle"></h2><p id="detailnote" class="muted"></p><div id="detailrows" class="scroll"></div></section><button id="logout">Sign out</button></section>
 <p id="status" role="status" aria-live="polite">Connecting securely…</p><footer>Authorized Joint Council personnel only.<p><a href="/">Return to Joint Council website</a></p></footer></main>
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+const initialHash=new URLSearchParams(location.hash.slice(1));
+const initialQuery=new URLSearchParams(location.search);
+const linkType=initialHash.get('type')||initialQuery.get('type');
+const linkError=initialHash.has('error')||initialQuery.has('error')||initialHash.has('error_code')||initialQuery.has('error_code');
+let recovery=linkType==='recovery'||linkType==='invite';
+let invite=linkType==='invite';
+let updatingPassword=false, signingOut=false;
+let setupSession=null;
 const db=createClient('https://bkyxmhauvisbxehzbdly.supabase.co','sb_publishable_yN7AMgWWFnBxIf_9BEoXdQ_lno_48Ly',{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
 const msg=s=>{$('status').textContent=s};
@@ -23,7 +31,11 @@ function loginError(error){
  return 'Sign-in could not be completed. Try again or contact your administrator.';
 }
 const view=id=>{for(const k of ['login','recovery','dashboard'])$(k).hidden=k!==id;document.querySelector('main').classList.toggle('wide',id==='dashboard');if(id!=='dashboard'){for(const k of ['metrics','modules','detailrows','welcome','role','detailtitle','detailnote'])$(k).replaceChildren();$('detail').hidden=true;staffRole=null;loadVersion++;}};
-let recovery=location.hash.includes('type=recovery');
+for(const [field,toggle] of [['newpass','togglenew'],['confirmpass','toggleconfirm']]){
+ $(toggle).onclick=()=>{const show=$(field).type==='password';$(field).type=show?'text':'password';$(toggle).textContent=show?'Hide':'Show';$(toggle).setAttribute('aria-pressed',String(show));};
+}
+function clearSetup(){for(const [field,toggle] of [['newpass','togglenew'],['confirmpass','toggleconfirm']]){$(field).value='';$(field).type='password';$(toggle).textContent='Show';$(toggle).setAttribute('aria-pressed','false');}}
+function cleanAuthUrl(){if(recovery||linkError||linkType){history.replaceState(null,'',location.pathname);}}
 let generation=0;
 let staffRole=null,loadVersion=0;
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
@@ -218,8 +230,8 @@ $('refresh').onclick=loadDashboard;$('year').onchange=loadDashboard;
 async function check(session){
  const g=++generation;
  view('');
- if(!session){view('login');msg('');return}
- if(recovery){view('recovery');msg('Choose a new password.');return}
+ if(!session){view('login');if(recovery||linkError){cleanAuthUrl();recovery=false;invite=false;msg('Invitation or recovery link is invalid or expired. Request a new link.');}return}
+ if(recovery){setupSession=session;$('recoverytitle').textContent=invite?'Create your password':'Reset password';view('recovery');cleanAuthUrl();msg('Choose and confirm your new password.');return}
  const {data:u,error:e}=await db.auth.getUser();
  if(g!==generation)return;
  if(e||!u.user){await db.auth.signOut({scope:'local'});view('login');msg('Session verification failed. Sign in again.');return}
@@ -230,11 +242,17 @@ async function check(session){
  $('role').textContent='Role: '+p.staff_role.replaceAll('_',' ');
  staffRole=p.staff_role;view('dashboard');msg('');await loadDashboard();
 }
-db.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY')recovery=true;setTimeout(()=>{check(session).catch(()=>{view('login');msg('Unable to verify access. Try again.')})},0)});
+db.auth.onAuthStateChange((event,session)=>{
+ if(event==='PASSWORD_RECOVERY')recovery=true;
+ if(updatingPassword||signingOut)return;
+ setTimeout(()=>{if(updatingPassword||signingOut)return;check(session).catch(()=>{view('login');msg('Unable to verify access. Try again.')})},0);
+});
 let signingIn=false;
 $('signin').onsubmit=async e=>{e.preventDefault();if(signingIn)return;signingIn=true;const b=$('signin').querySelector('button:not([type="button"])');b.disabled=true;$('email').value=normalizedEmail();msg('Signing in…');try{const {error}=await db.auth.signInWithPassword({email:normalizedEmail(),password:$('password').value});if(error)msg(loginError(error));}catch{msg('Unable to connect. Try again.')}finally{$('password').value='';hidePassword();b.disabled=false;signingIn=false}};
-$('forgot').onclick=async()=>{const email=$('email');if(!email.reportValidity())return;$('forgot').disabled=true;try{const {error}=await db.auth.resetPasswordForEmail(normalizedEmail(),{redirectTo:'https://federalfirefightersjointcouncil.org/admin.html'});msg(error?'Recovery request could not be completed. Contact your administrator.':'If eligible, a password recovery email will be sent.')}catch{msg('Recovery request failed.')}finally{$('forgot').disabled=false}};
-async function logout(){++generation;recovery=false;view('');try{await db.auth.signOut({scope:'local'})}finally{view('login');msg('Signed out.');}}
+let recoveryBusy=false;
+$('forgot').onclick=async()=>{const email=$('email');if(recoveryBusy||!email.reportValidity())return;recoveryBusy=true;$('forgot').disabled=true;try{const {error}=await db.auth.resetPasswordForEmail(normalizedEmail(),{redirectTo:'https://federalfirefightersjointcouncil.org/admin.html'});msg(error?(error.status===429?'Please wait before requesting another recovery email.':'Recovery request could not be completed. Contact your administrator.'):'If eligible, a password recovery email will be sent. Open the newest link.');}catch{msg('Recovery request failed.')}finally{setTimeout(()=>{recoveryBusy=false;$('forgot').disabled=false},60000)}};
+
+async function logout(){++generation;signingOut=true;recovery=false;invite=false;setupSession=null;clearSetup();view('');try{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;view('login');msg('Signed out.');return true;}catch{msg('Unable to complete sign out. Close this tab and reopen the portal.');return false;}finally{signingOut=false;}}
 $('logout').onclick=logout;$('cancel').onclick=logout;
-$('reset').onsubmit=async e=>{e.preventDefault();if(!recovery)return;const b=e.submitter;b.disabled=true;try{const {error}=await db.auth.updateUser({password:$('newpass').value});if(error){msg('Password update failed. Request a new recovery link if needed.');return}await logout();msg('Password updated. Sign in again.')}catch{msg('Password update failed.')}finally{$('newpass').value='';b.disabled=false}};
+$('reset').onsubmit=async e=>{e.preventDefault();if(!recovery||!setupSession||updatingPassword)return;const password=$('newpass').value;if(password.length<12){msg('Use at least 12 characters.');return}if(password!==$('confirmpass').value){msg('Passwords do not match. Check both fields.');return}updatingPassword=true;$('savepass').disabled=true;$('cancel').disabled=true;try{const {error}=await db.auth.updateUser({password});if(error){msg(error.code==='same_password'?'Choose a different password.':error.code==='weak_password'?'Choose a stronger password.':'Password update failed. Request a new recovery link if needed.');return}const ok=await logout();msg(ok?'Password saved successfully. Sign in with your new password.':'Password saved. Close this tab and reopen the portal to sign in.');}catch{msg('Unable to confirm password update. Try signing in or request a new link.');}finally{clearSetup();$('savepass').disabled=false;$('cancel').disabled=false;updatingPassword=false}};
 </script></body></html>
