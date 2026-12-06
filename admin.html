@@ -274,7 +274,25 @@ async function loadDashboard(){
  const balances=node('div',undefined,'tile');balances.append(node('h3','Payment Summary'),node('p','Successful payments: '+money(gross/100)),node('p','Successful refunds: '+money(refund/100)),node('p','Net payments applied: '+money(applied/100)),node('p','Recorded actual fees: '+money(fees/100)+(unknown?' (some fees unknown)':'')),node('p','Recorded net proceeds: '+money((applied-fees)/100)+(unknown?' (provisional)':'')),node('strong',i.invoice_status==='void'?'Outstanding balance: Not applicable (void)':'Outstanding balance: '+money(Math.max(0,balance)/100)));
  if(balance<0)balances.append(node('p','Payments exceed invoice total by '+money(-balance/100)+'. Financial review required.'));
  balances.append(node('small','Only successful transactions affect totals. Refunds reduce payments applied; actual fees affect proceeds, not invoice balances. Not bank reconciled.'));
- panel.replaceChildren(back,detail,itemPanel,paymentPanel,balances,node('small','Read-only invoice details. Payment entry is not yet enabled.'));
+ const print=node('button','Print / Save Invoice as PDF','secondary');
+ print.onclick=()=>{
+ if(!current())return;
+ const w=window.open('','_blank','width=900,height=850');if(!w){msg('Allow pop-ups to print this invoice.');return}w.opener=null;
+ const d=w.document;d.title=i.invoice_number;
+ const make=(tag,value)=>{const el=d.createElement(tag);if(value!=null)el.textContent=String(value);return el};
+ const style=make('style','body{font:14px Arial,sans-serif;color:#172b45;margin:40px}h1{font-size:24px;margin-bottom:8px}h2{font-size:18px}p{margin:6px 0}table{width:100%;border-collapse:collapse;margin:24px 0}th,td{text-align:left;padding:10px;border-bottom:1px solid #ccc;vertical-align:top}th{background:#eee}td:not(:first-child),th:not(:first-child){text-align:right}.total{font-size:18px;font-weight:bold;border-top:2px solid #172b45;padding-top:10px}.muted{color:#555;font-size:12px}@media print{body{margin:0}button{display:none}tr{break-inside:avoid}thead{display:table-header-group}}');d.head.append(style);
+ const body=d.body;body.append(make('h1','Federal Fire Fighters Joint Council'),make('h2','INVOICE · '+i.invoice_number),make('p','Operating year: '+i.invoice_year+' | '+i.invoice_type.toUpperCase()),make('p','Issued: '+(stamp(i.original_invoice_date??i.issued_at)??'Not recorded')),make('p','Status: '+i.invoice_status.replaceAll('_',' ').toUpperCase()),make('h2','Bill to'),make('p',i.payee_name),make('p',i.payee_email));
+ for(const line of [i.billing_address_line_1,i.billing_address_line_2,[i.billing_city,i.billing_state_province,i.billing_postal_code].filter(Boolean).join(' '),i.billing_country])if(line)body.append(make('p',line));
+ body.append(make('p',i.description));if(i.due_date)body.append(make('p','Due date: '+i.due_date));
+ const table=make('table'),head=make('thead'),hr=make('tr');for(const label of ['Description','Quantity','Unit price','Total'])hr.append(make('th',label));head.append(hr);table.append(head);const tbody=make('tbody');
+ for(const item of [...items].sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at))||a.id.localeCompare(b.id))){const tr=make('tr');for(const val of [item.description,item.quantity,money(Number(item.unit_price)),money(Number(item.line_total))])tr.append(make('td',val));tbody.append(tr)}table.append(tbody);body.append(table);
+ for(const [label,val] of [['Subtotal',money(Number(i.subtotal))],['Invoice processing fee',money(Number(i.processing_fee))],['Invoice total',money(Number(i.total_amount))],['Payments received',money(gross/100)],['Refunds',money(refund/100)]])body.append(make('p',label+': '+val));
+ const total=make('p','Outstanding balance: '+(i.invoice_status==='void'?'Not applicable (void)':money(Math.max(0,balance)/100)));total.className='total';body.append(total,make('p','Preferred payment method: '+i.preferred_payment_method.replaceAll('_',' ')),make('p','Currency: '+i.currency));
+ if(!items.length||itemCents!==Math.round(Number(i.subtotal)*100)||balance<0){const warning=make('p','Financial review required — verify this invoice before distribution.');body.append(warning)}
+ const note=make('p','Payment status reflects recorded transactions at the time this copy was generated.');note.className='muted';body.append(note);
+ const b=make('button','Print / Save as PDF');b.onclick=()=>w.print();body.append(b);w.focus();
+ };
+ panel.replaceChildren(back,print,detail,itemPanel,paymentPanel,balances,node('small','Read-only invoice details. Payment entry is not yet enabled.'));
  }catch{if(current())panel.replaceChildren(back,node('p','Unable to load invoice details. Return to financial records and retry.'))}
  }
  search.oninput=render;render();
