@@ -260,7 +260,21 @@ async function loadDashboard(){
  const itemCents=items.reduce((n,item)=>n+Math.round(Number(item.line_total)*100),0);
  itemPanel.append(node('p','Line item total: '+money(itemCents/100)),node('p','Invoice subtotal: '+money(Number(i.subtotal))),node('p','Invoice processing fee: '+money(Number(i.processing_fee))),node('strong','Invoice total: '+money(Number(i.total_amount))));
  if(itemCents!==Math.round(Number(i.subtotal)*100))itemPanel.append(node('p','Line item total differs from invoice subtotal. Financial review required.'));
- panel.replaceChildren(back,detail,itemPanel,node('small','Read-only invoice details. Payment history will be added next.'));
+ const history=await rows('payments','id,transaction_type,payment_method,amount,payment_status,actual_processing_fee,transaction_date,original_transaction_date,created_at,verified_at,check_number',q=>q.eq('invoice_id',id));
+ if(!current())return;
+ const paymentPanel=node('div',undefined,'tile');paymentPanel.append(node('h3','Payment History'));
+ const successful=history.filter(p=>p.payment_status==='succeeded');
+ const cents=(list,key)=>list.reduce((n,p)=>n+Math.round(Number(p[key]??0)*100),0);
+ const gross=cents(successful.filter(p=>p.transaction_type==='payment'),'amount'),refund=cents(successful.filter(p=>p.transaction_type==='refund'),'amount'),fees=cents(successful,'actual_processing_fee'),unknown=successful.some(p=>p.actual_processing_fee==null),applied=gross-refund,balance=Math.round(Number(i.total_amount)*100)-applied;
+ if(!history.length)paymentPanel.append(node('p','No payment transactions recorded.'));
+ else{
+ const table=node('table'),head=node('thead'),hr=node('tr');for(const label of ['Transaction date','Recorded date (Eastern)','Type','Method','Status','Amount','Actual fee','Check number'])hr.append(node('th',label));head.append(hr);table.append(head);const body=node('tbody');
+ for(const p of [...history].sort((a,b)=>String(b.transaction_date??b.original_transaction_date??b.created_at).localeCompare(String(a.transaction_date??a.original_transaction_date??a.created_at))||a.id.localeCompare(b.id))){const tr=node('tr');for(const value of [p.transaction_date??(p.original_transaction_date?stamp(p.original_transaction_date)+' (historical)':'Not recorded'),stamp(p.created_at),p.transaction_type,p.payment_method.replaceAll('_',' '),p.payment_status,money(Number(p.amount)),p.actual_processing_fee==null?'Unknown':money(Number(p.actual_processing_fee)),p.check_number??'—'])tr.append(node('td',value));body.append(tr)}table.append(body);const scroll=node('div');scroll.style.overflowX='auto';scroll.append(table);paymentPanel.append(scroll);
+ }
+ const balances=node('div',undefined,'tile');balances.append(node('h3','Payment Summary'),node('p','Successful payments: '+money(gross/100)),node('p','Successful refunds: '+money(refund/100)),node('p','Net payments applied: '+money(applied/100)),node('p','Recorded actual fees: '+money(fees/100)+(unknown?' (some fees unknown)':'')),node('p','Recorded net proceeds: '+money((applied-fees)/100)+(unknown?' (provisional)':'')),node('strong',i.invoice_status==='void'?'Outstanding balance: Not applicable (void)':'Outstanding balance: '+money(Math.max(0,balance)/100)));
+ if(balance<0)balances.append(node('p','Payments exceed invoice total by '+money(-balance/100)+'. Financial review required.'));
+ balances.append(node('small','Only successful transactions affect totals. Refunds reduce payments applied; actual fees affect proceeds, not invoice balances. Not bank reconciled.'));
+ panel.replaceChildren(back,detail,itemPanel,paymentPanel,balances,node('small','Read-only invoice details. Payment entry is not yet enabled.'));
  }catch{if(current())panel.replaceChildren(back,node('p','Unable to load invoice details. Return to financial records and retry.'))}
  }
  search.oninput=render;render();
