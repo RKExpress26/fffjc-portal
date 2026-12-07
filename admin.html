@@ -505,17 +505,6 @@ async function loadDashboard(){
  }
  moduleButton('Reports & Exports','Under development');
  if(role==='administrator')moduleButton('Administration','Under development — staff and pricing controls');
- if(role==='administrator')moduleButton('Test Stripe Connections','Temporary administrator-only test · no charges',async()=>{
- const root=$('detailrows');showTable('Stripe Connectivity Test',[],[]);const panel=node('pre','Testing both Stripe accounts…');root.replaceChildren(panel);
- const current=()=>v===loadVersion&&staffRole==='administrator'&&root.contains(panel);
- try{
- const {data:{session},error:se}=await db.auth.getSession();if(se||!session?.access_token)throw Error('Sign in again.');
- const {data,error}=await db.functions.invoke('stripe-connectivity-test',{body:{},headers:{Authorization:'Bearer '+session.access_token}});
- if(!current())return;
- if(error){panel.textContent='Test request failed: '+error.message;return}
- panel.textContent=JSON.stringify(data,null,2);
- }catch(e){if(current())panel.textContent='Test request failed: '+(e instanceof Error?e.message:'Unknown error');}
- });
 
  }else{
  metric('Attendee records',attendees.length,'All years · event staff access');
