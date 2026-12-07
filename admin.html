@@ -162,7 +162,7 @@ async function loadDashboard(){
  if(v!==loadVersion)return;
  if(pe||!profile?.is_active||profile.staff_role!==role){await logout();return}
  const privileged=role==='administrator'||role==='treasurer';
- const [events,locals,attendees,memberships,registrations,invoices,payments,overpayments,queue,roster]=await Promise.all([
+ const [events,locals,attendees,memberships,registrations,invoices,payments,overpayments,queue,roster,financeCommitments]=await Promise.all([
  rows('events','id,event_name,event_year,attendance_goal',q=>q.eq('event_year',year).eq('is_published',true)),
  privileged?rows('locals','id,local_number,local_name'):Promise.resolve([]),
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
@@ -172,7 +172,8 @@ async function loadDashboard(){
  privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee'):Promise.resolve([]),
  privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date'):Promise.resolve([]),
  privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
- privileged?rows('attendees','id,registration_id,attendee_status'):Promise.resolve([])
+ privileged?rows('attendees','id,registration_id,attendee_status'):Promise.resolve([]),
+ privileged?rows('sponsorships','id,contribution_amount,sponsorship_status',q=>q.eq('sponsorship_year',year).eq('sponsorship_status','confirmed')):Promise.resolve([])
  ]);
  if(v!==loadVersion||staffRole!==role)return;
  $('metrics').replaceChildren();
@@ -227,7 +228,33 @@ async function loadDashboard(){
  const q=search.value.trim().toLowerCase();
  const list=entries.filter(e=>(mode==='all'||e.type===mode)&&[e.invoice,e.local,e.payer,e.status].some(x=>String(x).toLowerCase().includes(q))).map(e=>({...e,net:e.gross-e.refund-e.fee}));
  list.sort((a,b)=>{const x=a[sort],y=b[sort];const c=typeof x==='number'&&typeof y==='number'?x-y:String(x??'').localeCompare(String(y??''));return ascending?c:-c});
- summary.replaceChildren();const totals=node('div',undefined,'tile');totals.append(node('strong',tabs.find(t=>t[0]===mode)[1]+' · '+list.length+' records'),node('p','Gross: '+money(sum(list,'gross'))+' | Refunds: '+money(sum(list,'refund'))+' | Recorded fees: '+money(sum(list,'fee'))+' | Recorded net: '+money(sum(list,'net'))),node('small','Totals reflect current search. Net is not bank reconciled.'+(list.some(e=>e.unknown)?' Some fees are unknown.':'')));summary.append(totals);
+ summary.replaceChildren();
+ const scoped=entries.filter(e=>(mode==='all'||e.type===mode)&&e.invoiceId&&e.status!=='void');
+ const applied=e=>Math.round(e.gross*100)-Math.round(e.refund*100);
+ const balance=e=>Math.round(e.amount*100)-applied(e);
+ const totals=node('div',undefined,'tile');
+ totals.append(node('h3','Invoice Summary · '+year),node('small','Selected category · all non-void invoices · independent of search'));
+ const cards=node('div');cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin:12px 0';
+ const card=(label,value)=>{const t=node('div',undefined,'tile');t.append(node('small',label),node('h3',value));cards.append(t)};
+ const unknown=scoped.some(e=>e.unknown);
+ card('Total invoiced',money(sum(scoped,'amount')));card('Gross payments',money(sum(scoped,'gross')));card('Refunds',money(sum(scoped,'refund')));card('Actual processing fees',money(sum(scoped,'fee'))+(unknown?' (incomplete)':''));card('Net proceeds',money(sum(scoped,'gross')-sum(scoped,'refund')-sum(scoped,'fee'))+(unknown?' (provisional)':''));card('Outstanding invoices',money(scoped.reduce((n,e)=>n+Math.max(0,balance(e)),0)/100));
+ totals.append(cards);
+ const paid=scoped.filter(e=>e.status==='paid').length,partial=scoped.filter(e=>e.status==='partially_paid').length,unpaid=scoped.filter(e=>e.status==='unpaid').length,other=scoped.length-paid-partial-unpaid;
+ totals.append(node('strong','Invoice status · '+scoped.length+' issued'),node('p',paid+' paid | '+partial+' partially paid | '+unpaid+' unpaid | '+other+' other'));
+ if(scoped.length){const bar=node('progress');bar.max=scoped.length;bar.value=paid;bar.style.width='100%';bar.setAttribute('aria-label','Paid invoice count');totals.append(bar,node('small',(100*paid/scoped.length).toFixed(1)+'% paid by invoice count'))}
+ const excess=scoped.reduce((n,e)=>n+Math.max(0,-balance(e)),0);if(excess)totals.append(node('p','Overpaid invoices: '+money(excess/100)+' · review required'));
+ totals.append(node('small','Invoice-year reporting, not cash-year or bank reconciliation. Standalone historical overpayments and void invoices excluded.'));
+ summary.append(totals);
+ if(mode==='all'||mode==='sponsor'){
+ const sp=node('div',undefined,'tile');sp.append(node('h3','Confirmed Sponsorships · '+year));
+ const ids=new Set(financeCommitments.map(x=>x.id)),linkedIds=new Set(invoices.filter(i=>i.invoice_type==='sponsor'&&i.invoice_status!=='void'&&ids.has(i.sponsorship_id)).map(i=>i.id)),linked=entries.filter(e=>linkedIds.has(e.invoiceId));
+ const committed=sum(financeCommitments,'contribution_amount'),invoiced=sum(linked,'amount'),received=sum(linked,'gross')-sum(linked,'refund');
+ for(const [label,value] of [['Confirmed commitments',committed],['Invoiced',invoiced],['Awaiting invoicing',committed-invoiced],['Recorded payments (less refunds)',received],['Remaining commitments',committed-received]])sp.append(node('p',label+': '+money(value)));
+ sp.append(node('small',financeCommitments.length+' confirmed commitments · commitments are not received revenue · independent of search'));summary.append(sp);
+ }
+ const historical=list.filter(e=>!e.invoiceId);
+ if(historical.length){const t=node('div',undefined,'tile');t.append(node('h3','Standalone Historical Overpayments'),node('p',historical.length+' matching records | Gross: '+money(sum(historical,'gross'))+' | Refunds: '+money(sum(historical,'refund'))+' | Recorded fees: '+money(sum(historical,'fee'))+' | Recorded net: '+money(sum(historical,'net'))),node('small','Separate from invoice summary; reflects current search.'+(historical.some(e=>e.unknown)?' Some fees unknown; net provisional.':'')));summary.append(t)}
+ const filtered=node('div',undefined,'tile');filtered.append(node('strong',tabs.find(t=>t[0]===mode)[1]+' · '+list.length+' matching records'),node('p','Gross: '+money(sum(list,'gross'))+' | Refunds: '+money(sum(list,'refund'))+' | Recorded fees: '+money(sum(list,'fee'))+' | Recorded net: '+money(sum(list,'net'))),node('small','Current search totals include matching standalone historical records and any void invoice transactions. Not bank reconciled.'+(list.some(e=>e.unknown)?' Some fees unknown; net provisional.':'')));summary.append(filtered);
  results.replaceChildren();
  if(mode==='sponsor'&&!list.length){results.append(node('p',entries.some(e=>e.type==='sponsor')?'No matching sponsorship invoices.':'No sponsorship invoices issued for '+year+'. Confirmed commitments are tracked in Sponsors & Partners until invoiced.'));return}
  if(!list.length){results.append(node('p','No matching records.'));return}
