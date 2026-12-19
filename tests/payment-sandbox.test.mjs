@@ -73,6 +73,9 @@ test('routes all three invoice kinds using verified account and fixed server res
   const [method,used,params,opts]=calls[1];
   assert.equal(method,'create');assert.equal(used,source);assert.equal(calls[0][0],'account');
   assert.equal(params.line_items[0].price_data.unit_amount,3210);
+  assert.equal(params.line_items[0].price_data.currency,'usd');
+  assert.deepEqual(params.allowed_payment_method_types,['card']);
+  assert.deepEqual(params.adaptive_pricing,{enabled:false});
   assert.deepEqual(params.metadata,{ffjc_checkout_id:checkoutId,ffjc_invoice_id:invoiceId});
   assert.equal(opts.idempotencyKey,'fixture-reservation-001');
  }

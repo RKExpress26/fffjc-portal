@@ -146,6 +146,8 @@ export function createSandboxPayments({ expectedProjectRef, actualProjectRef, ac
       try {
         session=await account.client.checkout.sessions.create({
           mode:'payment',
+          // Keep the first sandbox rehearsal on a known USD card path, independent of account defaults.
+          allowed_payment_method_types:['card'],adaptive_pricing:{enabled:false},
           line_items:[{quantity:1,price_data:{currency:'usd',unit_amount:n.amount,product_data:{name:'FFJC sandbox invoice payment'}}}],
           success_url:returnUrls.success,cancel_url:returnUrls.cancel,client_reference_id:n.id,
           metadata, payment_intent_data:{metadata},

@@ -17,6 +17,8 @@ Use a separately authorized Supabase sandbox, synthetic database records and two
 
 Use the Stripe SDK to initialize clients and verify webhook signatures. Before serving hosted traffic, verify the expected account bindings. If own-account retrieval is denied, verify the smallest applicable read permission in the sandbox rather than weakening the binding check or using a broad key. A separate sandbox-only refund runner can be provisioned when the refund tests are ready; the checkout credentials do not need refunds write access.
 
+The first hosted rehearsal creates USD card-only sessions, with Adaptive Pricing off. Confirm these settings in both Stripe sandboxes. Other payment methods stay out of scope until their settlement and failure behavior is tested. The offline webhook fixtures still cover delayed or out-of-order observations.
+
 ## Still required before wiring endpoints
 
 1. Confirm fresh schema and deployed functions. Authenticate the caller and derive the staff identity server-side. Keep reservation RPCs server-only; recheck active officer and invoice requirements before every new attempt.
