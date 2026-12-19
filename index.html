@@ -147,21 +147,31 @@ async function jcConnect(f){
  jcRead('events','select=event_slug,member_rate,nonmember_rate,hotel_nightly_rate,hotel_booking_url,registration_open&event_slug=eq.roy-tank-colbrunn-2027&is_published=eq.true')
  ]);
  if(!locals.length||!pricing.length||events.length!==1)throw new Error('Missing public records');
- jcLive.locals=locals;jcLive.pricing=pricing;jcLive.event=events[0];
  if(!f.isConnected)return;
  const select=f.elements.local;const previous=select.value;
+ const previousYear=f.elements.year?.value;
+ const event=events[0];
+ if([event.member_rate,event.nonmember_rate,...pricing.flatMap(p=>[p.annual_rate,p.new_local_admin_fee])].some(x=>x==null||!Number.isFinite(Number(x))||Number(x)<0))throw Error('Invalid pricing records');
+ jcLive.locals=locals;jcLive.pricing=pricing;jcLive.event=event;
  const fallback=Array.from(select.options).filter(o=>o.value==='other');
  select.replaceChildren(new Option('Select your local',''));
  for(const local of locals){const label=local.local_number+' — '+local.local_name+(local.state_province?' ('+local.state_province+')':'');select.add(new Option(label,label));}
  for(const option of fallback)select.add(option);
  if(Array.from(select.options).some(o=>o.value===previous))select.value=previous;
  if(f.dataset.kind==='dues'){const year=f.elements.year;const old=year.value;year.replaceChildren(...pricing.map(p=>new Option(String(p.membership_year),String(p.membership_year))));if(Array.from(year.options).some(o=>o.value===old))year.value=old;}
+ if(f.dataset.kind==='event'){
+  for(const option of f.elements.status.options){
+   const member=option.value==='member';
+   const price=Number(member?event.member_rate:event.nonmember_rate);
+   option.textContent=(member?'Member':'Nonmember')+' · '+new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(price);
+  }
+ }
  note.textContent='Supabase connected — '+locals.length+' locals, '+pricing.length+' pricing years, 2027 event loaded. Read-only test; no submissions or payments.';
- jcRefresh(f);
+ jcRefresh(f,{fromConnection:true,selectionChanged:select.value!==previous||f.elements.year?.value!==previousYear});
  }catch(error){if(f.isConnected)note.textContent='Supabase connection unavailable — using preview data only. No submissions or payments.';console.warn('FFFJC read-only connection:',error.message);}
 }
 
-function jcRefresh(f){
+function jcRefresh(f,{fromConnection=false,selectionChanged=false}={}){
  const e=f.elements;
  e.localName.required=e.local.value==='other';
  if(f.dataset.kind==='dues'){
@@ -171,8 +181,18 @@ function jcRefresh(f){
   const buttons=f.querySelectorAll('.jc-attendee button');
   buttons.forEach(b=>{b.disabled=buttons.length===1;});
  }
- f.querySelector('.jc-result').replaceChildren();
- jcCalc(f);
+ const result=f.querySelector('.jc-result');
+ const total=jcCalc(f).toFixed(2);
+ const hadPreview=result.dataset.previewTotal!==undefined;
+ if(!fromConnection||(hadPreview&&(selectionChanged||result.dataset.previewTotal!==total))){
+  delete result.dataset.previewTotal;
+  result.replaceChildren();
+  if(fromConnection&&hadPreview){
+   const message=document.createElement('p');
+   message.textContent='Available options or pricing changed when preview data refreshed. Review the form and preview the invoice again.';
+   result.append(message);
+  }
+ }
 }
 function jcAdd(f,focusNew=false){
  const row=document.createElement('div');
@@ -189,7 +209,7 @@ function jcAdd(f,focusNew=false){
  if(focusNew)row.querySelector('input').focus();
 }
 function jcCalc(f){const e=f.elements;let n,rate,fee=0;if(f.dataset.kind==='dues'){n=Math.max(0,Math.floor(+e.active.value||0))+(e.include.checked?Math.max(0,Math.floor(+e.retired.value||0)):0);const p=jcLive.pricing?.find(p=>String(p.membership_year)===e.year.value);rate=p?Number(p.annual_rate):(e.year.value==='2027'?7:9);fee=e.type.value==='new'?n*(p?Number(p.new_local_admin_fee):1):0;}else{n=f.querySelectorAll('.jc-attendee').length;rate=e.status.value==='member'?Number(jcLive.event?.member_rate??200):Number(jcLive.event?.nonmember_rate??400);}const total=n*rate+fee;f.querySelector('.jc-total').textContent=n+' × USD '+rate+' + USD '+fee+' administrative fee = USD '+total.toFixed(2)+' (before card fees)';return total;}
-function jcPreview(f){if(!f.reportValidity())return;const out=f.querySelector('.jc-result');out.innerHTML='<h2>Sample invoice — NOT PAID</h2>'+(f.dataset.kind==='event'?'<div class="jc-hotel"><h2>Your Next Stop: Margaritaville</h2><p>Group rate: USD 173/night</p><a class="button" href="https://book.passkey.com/go/FFFJC2027Meeting">RESERVE YOUR ROOM NOW</a></div>':'')+'<p>Total: USD '+jcCalc(f).toFixed(2)+'</p><p>No payment or email sent.</p>';}
+function jcPreview(f){if(!f.reportValidity())return;const out=f.querySelector('.jc-result');out.dataset.previewTotal=jcCalc(f).toFixed(2);out.innerHTML='<h2>Sample invoice — NOT PAID</h2>'+(f.dataset.kind==='event'?'<div class="jc-hotel"><h2>Your Next Stop: Margaritaville</h2><p>Group rate: USD 173/night</p><a class="button" href="https://book.passkey.com/go/FFFJC2027Meeting">RESERVE YOUR ROOM NOW</a></div>':'')+'<p>Total: USD '+out.dataset.previewTotal+'</p><p>No payment or email sent.</p>';}
 function jcSkip(event){
  const main=document.getElementById(document.getElementById('home-view').hidden?'page-main':'home-main');
  if(main){event.preventDefault();main.focus();}

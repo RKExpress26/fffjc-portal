@@ -83,5 +83,45 @@ def main():
             assert Path(ROOT / hero.lstrip('/')).stat().st_size + Path(ROOT / brand.lstrip('/')).stat().st_size < 700000
             print(f'public {width}px DPR {dpr}: passed, including selected artwork')
             c.close()
+        for rate in [200,275]:
+            c=chrome.new_context(viewport={'width':390,'height':850},service_workers='block')
+            c.route('**/*',intercept)
+            c.add_init_script(script="""(() => {
+              const replies = {
+                locals:[{local_number:'F-000',local_name:'Synthetic'}],
+                membership_pricing:[{membership_year:2027,annual_rate:7,new_local_admin_fee:1}],
+                events:[{member_rate:RATE,nonmember_rate:400}]
+              };
+              let release;
+              const gate=new Promise(resolve=>{release=resolve;});
+              globalThis.releaseFixtures=release;
+              const realFetch=window.fetch;
+              window.fetch=async function(url,...args){
+               const request=new URL(url,location.href);
+               if(request.pathname.startsWith('/rest/v1/')){
+                await gate;
+                return new Response(JSON.stringify(replies[request.pathname.split('/').pop()]),{status:200});
+               }
+               return realFetch(url,...args);
+              };
+             })();""".replace('RATE',str(rate)))
+            page=c.new_page()
+            page.goto(BASE+'#events')
+            event=page.locator('.jc-form')
+            event.locator('[name=local]').select_option('other')
+            fill_demo(event)
+            event.get_by_role('button',name='Preview invoice').click()
+            assert page.get_by_text('Total: USD 200.00',exact=True).is_visible()
+            page.evaluate('releaseFixtures()')
+            page.get_by_text('Supabase connected',exact=False).wait_for()
+            if rate==200:
+                assert page.get_by_text('Total: USD 200.00',exact=True).is_visible()
+            else:
+                assert page.get_by_text('preview data refreshed',exact=False).is_visible()
+                assert not page.get_by_text('Sample invoice — NOT PAID').is_visible()
+                event.get_by_role('button',name='Preview invoice').click()
+                assert page.get_by_text('Total: USD 275.00',exact=True).is_visible()
+            print(f'delayed fixture rate {rate}: passed')
+            c.close()
 if __name__=='__main__':
     main()
