@@ -9,6 +9,7 @@ main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-co
 <p id="status" role="status" aria-live="polite">Connecting securely…</p><footer>Authorized Joint Council personnel only.<p><a href="/">Return to Joint Council website</a></p></footer></main>
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+import { makeCsv, idBatches } from './assets/admin-csv.mjs';
 const initialHash=new URLSearchParams(location.hash.slice(1));
 const initialQuery=new URLSearchParams(location.search);
 const linkType=initialHash.get('type')||initialQuery.get('type');
@@ -56,6 +57,18 @@ function showTable(title,fields,data,note='Read-only records for the selected ye
  if(!data.length){$('detailrows').append(node('p','No records found.'));return}
  const t=node('table'),head=node('thead'),tr=node('tr');for(const [label] of fields)tr.append(node('th',label));head.append(tr);t.append(head);const body=node('tbody');
  for(const item of data){const row=node('tr');for(const [,key] of fields)row.append(node('td',typeof key==='function'?key(item):item[key]??'—'));body.append(row)}t.append(body);$('detailrows').append(t);
+}
+function exportButton(label, filename, headers, data, expectedRole, expectedVersion){
+ const b=node('button',label,'secondary');
+ b.type='button';b.disabled=!data.length;
+ b.onclick=()=>{
+  if(loadVersion!==expectedVersion||staffRole!==expectedRole||!b.isConnected)return;
+  const url=URL.createObjectURL(new Blob(['\uFEFF',makeCsv(headers,data)],{type:'text/csv;charset=utf-8'}));
+  const link=node('a');link.href=url;link.download=filename;link.hidden=true;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ return b;
 }
 let reviewVersion=0;
 const statusLabel=s=>({open:'Open',under_review:'Under Review',resolved:'Resolved — administrative review only'}[s]??'Unknown');
@@ -162,7 +175,15 @@ async function loadDashboard(){
  if(v!==loadVersion)return;
  if(pe||!profile?.is_active||profile.staff_role!==role){await logout();return}
  const privileged=role==='administrator'||role==='treasurer';
- const [events,locals,attendees,memberships,registrations,invoices,payments,overpayments,queue,roster,financeCommitments]=await Promise.all([
+ async function selectedAttendees(ids,fields,current){
+  const result=[];
+  for(const idsForQuery of idBatches(ids)){
+   if(!current())break;
+   result.push(...await rows('attendees',fields,q=>q.in('registration_id',idsForQuery)));
+  }
+  return result;
+ }
+ const [events,locals,attendees,memberships,registrations,invoices,payments,overpayments,queue,financeCommitments]=await Promise.all([
  rows('events','id,event_name,event_year,attendance_goal',q=>q.eq('event_year',year).eq('is_published',true)),
  privileged?rows('locals','id,local_number,local_name'):Promise.resolve([]),
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
@@ -172,12 +193,13 @@ async function loadDashboard(){
  privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee'):Promise.resolve([]),
  privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date'):Promise.resolve([]),
  privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
- privileged?rows('attendees','id,registration_id,attendee_status'):Promise.resolve([]),
  privileged?rows('sponsorships','id,contribution_amount,sponsorship_status',q=>q.eq('sponsorship_year',year).eq('sponsorship_status','confirmed')):Promise.resolve([])
  ]);
  if(v!==loadVersion||staffRole!==role)return;
  $('metrics').replaceChildren();
  const eventIds=new Set(events.map(e=>e.id)),regs=registrations.filter(r=>eventIds.has(r.event_id)),regIds=new Set(regs.map(r=>r.id));
+ const roster=privileged?await selectedAttendees(regIds,'id,registration_id,attendee_status',()=>v===loadVersion&&staffRole===role):[];
+ if(v!==loadVersion||staffRole!==role)return;
  const localName=id=>{const l=locals.find(x=>x.id===id);return l?l.local_number+' — '+l.local_name:'Unknown local'};
  const net=id=>payments.filter(p=>p.invoice_id===id&&p.payment_status==='succeeded').reduce((n,p)=>n+Math.round(Number(p.amount)*100)*(p.transaction_type==='refund'?-1:1),0)/100;
  if(privileged){
@@ -326,7 +348,25 @@ async function loadDashboard(){
  }
  moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
  moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt));
- moduleButton('Attendee roster','Load attendees for selected year',async()=>{const token=loadVersion;try{const a=await rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in');if(token===loadVersion&&staffRole===role)showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],a.filter(a=>regIds.has(a.registration_id)))}catch{if(token===loadVersion)msg('Unable to load attendee roster.')}});
+ moduleButton('Attendee roster','View and export attendees for the selected year',async()=>{
+  const wait=node('p','Loading attendee roster…');
+  showTable('Attendee roster',[],[],'Operating year '+year+' · Published events only.');
+  $('detailrows').replaceChildren(wait);
+  const current=()=>wait.isConnected&&v===loadVersion&&staffRole===role;
+  try{
+   const a=await selectedAttendees(regIds,'id,registration_id,first_name,last_name,attendee_status,checked_in',current);
+   if(!current())return;
+   const byId=new Map(regs.map(r=>[r.id,r]));
+   const eventsById=new Map(events.map(e=>[e.id,e.event_name]));
+   const r=a.filter(x=>byId.has(x.registration_id)).map(x=>{
+    const reg=byId.get(x.registration_id);
+    return {...x,event:eventsById.get(reg.event_id),local:localName(reg.local_id),registration_status:reg.registration_status,checkin:x.checked_in?'Yes':'No'};
+   });
+   const cols=[['Event','event'],['Local','local'],['First name','first_name'],['Last name','last_name'],['Registration status','registration_status'],['Attendee status','attendee_status'],['Checked in','checkin']];
+   showTable('Attendee roster',cols,r,'Operating year '+year+' · Includes attendee and registration statuses. Staff use only.');
+   $('detailrows').prepend(exportButton('Download attendee roster CSV','ffjc-attendees-'+year+'.csv',cols.map(c=>c[0]),r.map(x=>cols.map(c=>x[c[1]])),role,v));
+  }catch{if(current())wait.textContent='Unable to load the complete attendee roster. Retry before exporting.'}
+ });
  moduleButton('Sponsors & Partners','View annual sponsorship commitments',showSponsors);
  async function showSponsors(){
  const token=++reviewVersion;
@@ -503,7 +543,23 @@ async function loadDashboard(){
  }
  }catch{if(current())panel.replaceChildren(node('p','Unable to load sponsor records. Refresh and retry.'));}
  }
- moduleButton('Reports & Exports','Under development');
+ moduleButton('Reports & Exports','Download year-scoped operational summaries',()=>{
+  showTable('Reports & Exports',[],[],'Operating year '+year+' · Joint Council records only. Keep exports private.');
+  const amount=x=>x==null?'':Number(x);
+  const balance=i=>Math.max(0,Math.round((Number(i.total_amount)-net(i.id))*100))/100;
+  const reportList=[
+   ['Membership summary','membership',['Year','Local','Status','Dues-paying members','Charge (USD)'],memberships.map(m=>[year,localName(m.local_id),m.membership_status,amount(m.dues_paying_members),amount(m.effective_dues_amount)])],
+   ['Event registration summary','registrations',['Year','Event','Local','Status','Attendees listed','Historical seats purchased','Charge (USD)','Review required'],regs.map(r=>[year,events.find(e=>e.id===r.event_id)?.event_name,localName(r.local_id),r.registration_status,amount(r.attendee_count),amount(r.historical_purchased_quantity),amount(r.effective_registration_amount),r.reconciliation_required?'Yes':'No'])],
+   ['Open invoice balances','open-invoices',['Year','Invoice','Type','Status','Invoice total (USD)','Net successful posted payments (USD)','Outstanding (USD)'],invoices.filter(i=>['unpaid','partially_paid'].includes(i.invoice_status)).map(i=>[year,i.invoice_number,i.invoice_type,i.invoice_status,Number(i.total_amount),net(i.id),balance(i)])],
+  ];
+  const panel=$('detailrows');panel.replaceChildren();
+  for(const [title,slug,headers,data] of reportList){
+   const group=node('section',undefined,'tile');
+   group.append(node('h3',title),node('p',data.length+' records'),exportButton('Download '+title.toLowerCase()+' CSV','ffjc-'+slug+'-'+year+'.csv',headers,data,role,v));
+   panel.append(group);
+  }
+  panel.append(node('p','Open invoice balances are ledger totals, not processor payout reconciliation. Find attendee exports in Attendee roster.','muted'));
+ });
  if(role==='administrator')moduleButton('Administration','Under development — staff and pricing controls');
 
  }else{

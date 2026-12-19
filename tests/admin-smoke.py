@@ -1,0 +1,115 @@
+"""Isolated browser smoke tests. Requires Python Playwright and Chromium.
+All HTTP requests are served by local files or synthetic data; never use real accounts.
+"""
+import csv
+import os
+from pathlib import Path
+from urllib.parse import urlparse, unquote
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = 'https://ffjc-test.invalid/'
+MOCK = """
+export function createClient(){
+ const db=globalThis.fixtures;
+ const role=globalThis.fixtureRole;
+ const profile={first_name:'Test',last_name:'Officer',staff_role:role,is_active:role!=='inactive'};
+ return {
+  auth:{
+   onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user:{id:'test-user'}}));},
+   async getUser(){return {data:{user:{id:'test-user'}}};},
+   async signOut(){return {};},
+  },
+  from(table){
+   let data=[...(db[table]||[])];
+   return {
+    select(){return this;}, order(){return this;}, or(){return this;},
+    eq(k,v){if(table!=='staff_profiles')data=data.filter(x=>x[k]===v);return this;},
+    in(k,ids){globalThis.fixtureFilters.push([table,k,ids]);data=data.filter(x=>ids.includes(x[k]));return this;},
+    async maybeSingle(){return {data:profile};},
+    async range(start,end){return {data:data.slice(start,end+1)};},
+   };
+  },
+ };
+}
+"""
+DATA = {
+    'events': [
+        {'id':'event-27','event_name':'Synthetic Seminar','event_year':2027,'is_published':True},
+        {'id':'event-28','event_name':'Future Seminar','event_year':2028,'is_published':True},
+    ],
+    'locals':[{'id':'local','local_number':'F-000','local_name':'Fictional Local'}],
+    'memberships':[{'id':'m1','membership_year':2027,'membership_status':'active','local_id':'local','dues_paying_members':10,'effective_dues_amount':70}],
+    'registrations':[
+        {'id':'reg-27','event_id':'event-27','local_id':'local','registration_status':'confirmed','attendee_count':1,'effective_registration_amount':200},
+        {'id':'reg-28','event_id':'event-28','local_id':'local','registration_status':'confirmed','attendee_count':1,'effective_registration_amount':400},
+    ],
+    'attendees':[
+        {'id':'a27','registration_id':'reg-27','first_name':'=Fictional','last_name':'Person','attendee_status':'confirmed','checked_in':False},
+        {'id':'a28','registration_id':'reg-28','first_name':'Future','last_name':'Person','attendee_status':'confirmed','checked_in':False},
+    ],
+    'invoices':[{'id':'invoice','invoice_number':'TEST-D-1','invoice_type':'dues','invoice_status':'partially_paid','invoice_year':2027,'total_amount':70,'subtotal':70,'local_id':'local'}],
+    'payments':[{'id':'pay','invoice_id':'invoice','transaction_type':'payment','payment_status':'succeeded','amount':20,'actual_processing_fee':0}],
+}
+
+def intercept(route):
+    u = urlparse(route.request.url)
+    if u.hostname == 'cdn.jsdelivr.net':
+        return route.fulfill(content_type='application/javascript', headers={'Access-Control-Allow-Origin':'*'}, body=MOCK)
+    if u.hostname == 'ffjc-test.invalid':
+        asset = ROOT / unquote(u.path.lstrip('/'))
+        if asset.is_file():
+            mime = {'Content-Type':'application/javascript'} if asset.suffix=='.mjs' else None
+            return route.fulfill(path=asset, headers=mime)
+    route.abort()
+
+def download(page, name):
+    with page.expect_download() as f:
+        page.get_by_role('button', name=name, exact=True).click()
+    dl=f.value
+    with open(dl.path(), encoding='utf-8-sig', newline='') as source:
+        return dl.suggested_filename, list(csv.reader(source))
+
+def main():
+    with sync_playwright() as p:
+        chrome=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'), args=['--no-sandbox'])
+        for role,width in [('administrator',1280),('treasurer',390),('event_staff',390),('inactive',390)]:
+            c=chrome.new_context(viewport={'width':width,'height':850}, service_workers='block', accept_downloads=True)
+            c.route('**/*',intercept)
+            import json
+            c.add_init_script(script='Object.assign(globalThis,'+json.dumps({'fixtureRole':role,'fixtures':DATA,'fixtureFilters':[]})+')')
+            page=c.new_page()
+            errors=[]
+            page.on('pageerror',lambda e:errors.append(str(e)))
+            page.goto(BASE+'admin.html')
+            if role=='inactive':
+                page.get_by_role('heading',name='Administration Portal').wait_for()
+                assert not page.get_by_role('button',name='Reports & Exports').is_visible()
+            elif role=='event_staff':
+                page.get_by_role('button',name='Attendee roster').wait_for()
+                assert not page.get_by_role('button',name='Reports & Exports').is_visible()
+                page.get_by_role('button',name='Attendee roster').click()
+                assert not page.get_by_role('button',name='Download attendee roster CSV').is_visible()
+            else:
+                page.get_by_role('button',name='Reports & Exports').click()
+                filename, rows = download(page,'Download open invoice balances CSV')
+                assert filename=='ffjc-open-invoices-2027.csv' and rows[1][-3:]==['70','20','50']
+                _, rows=download(page,'Download membership summary CSV')
+                assert rows[1][-2:]==['10','70']
+                page.get_by_role('button',name='Attendee roster').click()
+                filename, rows=download(page,'Download attendee roster CSV')
+                assert filename=='ffjc-attendees-2027.csv' and len(rows)==2
+                assert rows[1][:3]==['Synthetic Seminar','F-000 — Fictional Local',"'=Fictional"]
+                assert all(f==['attendees','registration_id',['reg-27']] for f in page.evaluate('fixtureFilters'))
+                page.locator('#year').select_option('2028')
+                page.get_by_role('button',name='Attendee roster').click()
+                _, rows=download(page,'Download attendee roster CSV')
+                assert len(rows)==2 and rows[1][2]=='Future'
+                page.get_by_role('button',name='Sign out').click()
+                assert not page.get_by_role('button',name='Download attendee roster CSV').is_visible()
+            assert not errors, errors
+            print(f'{role} at {width}px: passed')
+            c.close()
+
+if __name__=='__main__':
+    main()
