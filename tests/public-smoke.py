@@ -22,13 +22,22 @@ def fill_demo(form):
 def main():
     with sync_playwright() as p:
         chrome=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox'])
-        for width in [1280,390]:
-            c=chrome.new_context(viewport={'width':width,'height':850},service_workers='block')
+        for width,dpr in [(1280,1),(390,2)]:
+            c=chrome.new_context(viewport={'width':width,'height':850},device_scale_factor=dpr,service_workers='block')
             c.route('**/*',intercept)
             page=c.new_page()
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
-            page.goto(BASE)
+            downloaded=[]
+            page.on('response',lambda response: downloaded.append(urlparse(response.url).path) if response.ok else None)
+            page.goto(BASE, wait_until='networkidle')
+            hero=('/assets/fffjc-hero-1781.webp' if width>520 else '/assets/fffjc-hero-1240.webp')
+            brand=('/assets/fffjc-connect-128.webp' if dpr==1 else '/assets/fffjc-connect-256.webp')
+            assert hero in downloaded and brand in downloaded, downloaded
+            assert '/assets/image-fb4ce7b75f121a27.png' not in downloaded
+            assert '/assets/fffjc-connect-approved.png' not in downloaded
+            assert page.locator('.crest img').evaluate('(img) => img.complete && img.naturalWidth > 0 && img.currentSrc.endsWith(".webp")')
+            assert page.locator('.hero').evaluate('(hero) => getComputedStyle(hero).backgroundImage.includes(".webp")')
             page.keyboard.press('Tab')
             assert page.evaluate("document.activeElement.className")=='skip-to-content'
             page.keyboard.press('Enter')
@@ -71,7 +80,8 @@ def main():
             page.goto(BASE+'#constructor')
             assert page.locator('#home-view').is_visible()
             assert not errors, errors
-            print(f'public {width}px: passed')
+            assert Path(ROOT / hero.lstrip('/')).stat().st_size + Path(ROOT / brand.lstrip('/')).stat().st_size < 700000
+            print(f'public {width}px DPR {dpr}: passed, including selected artwork')
             c.close()
 if __name__=='__main__':
     main()
