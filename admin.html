@@ -73,31 +73,57 @@ function exportButton(label, filename, headers, data, expectedRole, expectedVers
 }
 let reviewVersion=0;
 const statusLabel=s=>({open:'Open',under_review:'Under Review',resolved:'Resolved — administrative review only'}[s]??'Unknown');
-async function showQueue(queue,fmt){
- ++reviewVersion;
- showTable('Reconciliation Center',[],[],'Select an issue to review. Reference amounts are not confirmed outstanding balances.');
- const root=$('detailrows');root.replaceChildren();
- if(!queue.length){root.append(node('p','No outstanding underlying issues found.'));return}
- const version=reviewVersion,load=loadVersion;
- root.append(node('p','Loading review statuses…'));
+async function showQueue(queue,fmt,year,state={}){
+ const version=++reviewVersion,load=loadVersion,role=staffRole;
+ if(!['administrator','treasurer'].includes(role))return;
+ showTable('Reconciliation Center',[],[],'Includes '+year+' and issues with no reporting year. Reference amounts are not outstanding balances.');
+ const root=$('detailrows');
+ const panel=node('section');root.replaceChildren(panel);
+ const current=()=>version===reviewVersion&&load===loadVersion&&staffRole===role&&root.contains(panel);
+ if(!queue.length){panel.append(node('p','No outstanding underlying issues found.'));return}
+ panel.append(node('p','Loading review statuses…'));
  let decisions;
- try{decisions=await rows('reconciliation_resolutions','id,issue_id,resolution_status');}catch{if(version===reviewVersion&&load===loadVersion&&root.contains(root.lastElementChild)&&$('detailtitle').textContent==='Reconciliation Center')root.replaceChildren(node('p','Unable to load review statuses. Refresh and retry.'));return}
- if(version!==reviewVersion||load!==loadVersion||$('detailtitle').textContent!=='Reconciliation Center')return;
- root.replaceChildren();
- const byIssue=new Map(decisions.map(d=>[d.issue_id,d.resolution_status]));
- for(const q of queue){
+ try{decisions=await rows('reconciliation_resolutions','id,issue_id,resolution_status');}catch{if(current())panel.replaceChildren(node('p','Unable to load review statuses. Refresh and retry.'));return}
+ if(!current())return;
+ panel.replaceChildren();
+ const byIssue=new Map(decisions.map(d=>[String(d.issue_id),d.resolution_status]));
+ const statusOf=q=>byIssue.get(String(q.issue_id))??'open';
+ const controls=node('div',undefined,'modules');
+ function filter(label,id,control){const l=node('label',label),group=node('div');control.id=id;l.htmlFor=id;group.append(l,control);controls.append(group);return control}
+ function choice(label,id,options){const select=filter(label,id,node('select'));for(const [value,title] of options){const option=node('option',title);option.value=value;select.append(option)}return select}
+ const search=filter('Search local number or issue type','reconciliation-search',node('input'));search.type='search';search.value=state.search??'';
+ const status=choice('Review status','reconciliation-status',[['','All statuses'],...['open','under_review','resolved'].map(x=>[x,statusLabel(x)])]);status.value=state.status??'';
+ const scope=choice('Reporting year','reconciliation-scope',[['','Selected year and unassigned'],['year',String(year)],['unassigned','Unassigned only']]);scope.value=state.scope??'';
+ const count=node('p');count.setAttribute('role','status');
+ const output=node('div'),results=node('div');
+ panel.append(controls,count,output,node('p','CSV contains issue metadata only. Administrative review does not clear the underlying discrepancy.','muted'),results);
+ function render(){
+ if(!current())return;
+ const value=search.value.trim().toLowerCase();
+ const list=queue.filter(q=>(!value||[q.local_number,q.issue_type].some(x=>String(x??'').toLowerCase().includes(value)))&&
+ (!status.value||status.value===statusOf(q))&&
+ (!scope.value||(scope.value==='unassigned'?q.reporting_year==null:String(q.reporting_year)===String(year))));
+ count.textContent=list.length+' of '+queue.length+' underlying issues';
+ output.replaceChildren(exportButton('Download reconciliation queue CSV','ffjc-reconciliation-queue-'+year+'.csv',
+ ['Reporting year','Local number','Category','Issue type','Priority','Administrative review status'],
+ list.map(q=>[q.reporting_year,q.local_number,q.issue_category,q.issue_type,q.priority,statusLabel(statusOf(q))]),role,load));
+ results.replaceChildren();
+ if(!list.length){results.append(node('p','No issues match these filters.'));return}
+ for(const q of list){
  const item=node('div',undefined,'tile');
- item.append(node('strong',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('small','Priority: '+q.priority+' · Reference: '+fmt(q.reference_amount)),node('p','Administrative status: '+statusLabel(byIssue.get(String(q.issue_id))??'open')));
- const b=node('button','Review');b.onclick=()=>reviewIssue(q,queue,fmt);item.append(b);root.append(item);
+ item.append(node('strong',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('small','Year: '+(q.reporting_year??'Unassigned')+' · Priority: '+q.priority+' · Reference: '+fmt(q.reference_amount)),node('p','Administrative status: '+statusLabel(statusOf(q))));
+ const button=node('button','Review');button.onclick=()=>{if(current())reviewIssue(q,()=>showQueue(queue,fmt,year,{search:search.value,status:status.value,scope:scope.value}),fmt)};item.append(button);results.append(item);
  }
+ }
+ search.oninput=render;status.onchange=render;scope.onchange=render;render();
 }
-async function reviewIssue(q,queue,fmt){
+async function reviewIssue(q,returnToQueue,fmt){
  const version=++reviewVersion,load=loadVersion;
  const current=()=>version===reviewVersion&&load===loadVersion&&['administrator','treasurer'].includes(staffRole)&&$('detailrows').contains(panel);
  $('detailtitle').textContent='Review Reconciliation Issue';
  $('detailnote').textContent='Notes document findings; they do not resolve the issue or change financial records.';
  const root=$('detailrows'),panel=node('div',undefined,'tile');root.replaceChildren(panel);
- const back=node('button','Back to reconciliation center','secondary');back.onclick=()=>showQueue(queue,fmt);
+ const back=node('button','Back to reconciliation center','secondary');back.onclick=()=>{if(current())returnToQueue()};
  panel.append(back,node('h3',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('p','Reference amount: '+fmt(q.reference_amount)),node('h3','Previous notes'));
  const history=node('div'),status=node('p','Loading notes…');status.setAttribute('role','status');
  const label=node('label','Add administrative note');label.htmlFor='reconciliation-note';
@@ -358,7 +384,7 @@ async function loadDashboard(){
  search.oninput=render;render();
  }
  moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
- moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt));
+ moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt,year));
  moduleButton('Attendee roster','View and export attendees for the selected year',async()=>{
   const wait=node('p','Loading attendee roster…');
   showTable('Attendee roster',[],[],'Operating year '+year+' · Published events only.');

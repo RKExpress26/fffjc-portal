@@ -26,7 +26,8 @@ export function createClient(){
     select(){return this;}, order(){return this;}, or(){return this;},
     eq(k,v){if(table!=='staff_profiles')data=data.filter(x=>x[k]===v);return this;},
     in(k,ids){globalThis.fixtureFilters.push([table,k,ids]);data=data.filter(x=>ids.includes(x[k]));return this;},
-    async maybeSingle(){return {data:profile};},
+    async maybeSingle(){return {data:table==='staff_profiles'?profile:data[0]??null};},
+    async limit(n){return {data:data.slice(0,n)};},
     async range(start,end){return {data:data.slice(start,end+1)};},
    };
   },
@@ -34,6 +35,16 @@ export function createClient(){
 }
 """
 DATA = {
+    'reconciliation_queue': [
+        {'issue_id':'q-year','issue_category':'Dues','issue_type':'Invoice mismatch','priority':'high',
+         'local_number':'F-000','reporting_year':2027,'reference_amount':70,'issue_description':'Private narrative for fixture'},
+        {'issue_id':'q-unassigned','issue_category':'Historical','issue_type':'Missing year','priority':'normal',
+         'local_number':None,'reporting_year':None,'reference_amount':99,'issue_description':'Unassigned fixture'},
+    ],
+    'reconciliation_resolutions': [
+        {'id':'review','issue_id':'q-year','resolution_status':'resolved','updated_at':'2026-12-19',
+         'updated_by':'fixture-staff','resolution_notes':'Private decision fixture'},
+    ],
     'events': [
         {'id':'event-27','event_name':'Synthetic Seminar','event_year':2027,'is_published':True},
         {'id':'event-28','event_name':'Future Seminar','event_year':2028,'is_published':True},
@@ -105,9 +116,31 @@ def main():
                 page.get_by_role('button',name='Attendee roster').wait_for()
                 assert not page.get_by_role('button',name='Reports & Exports').is_visible()
                 assert not page.get_by_label('Operating year').is_visible()
+                assert not page.get_by_role('button',name='Reconciliation Center').is_visible()
                 page.get_by_role('button',name='Attendee roster').click()
                 assert not page.get_by_role('button',name='Download attendee roster CSV').is_visible()
             else:
+                page.get_by_role('button',name='Reconciliation Center').click()
+                page.get_by_label('Review status',exact=True).select_option('resolved')
+                page.get_by_label('Reporting year',exact=True).select_option('year')
+                page.get_by_label('Search local number or issue type').fill('f-000')
+                assert page.get_by_text('1 of 2 underlying issues',exact=True).is_visible()
+                filename, rows=download(page,'Download reconciliation queue CSV')
+                assert filename=='ffjc-reconciliation-queue-2027.csv'
+                assert rows[1:]==[['2027','F-000','Dues','Invoice mismatch','high','Resolved — administrative review only']]
+                assert not any('Private' in cell or cell=='70' for row in rows for cell in row)
+                page.get_by_role('button',name='Review',exact=True).click()
+                page.get_by_text('No previous notes.').wait_for()
+                page.get_by_role('button',name='Back to reconciliation center').click()
+                assert page.get_by_label('Review status',exact=True).input_value()=='resolved'
+                assert page.get_by_label('Reporting year',exact=True).input_value()=='year'
+                assert page.get_by_label('Search local number or issue type').input_value()=='f-000'
+                page.get_by_label('Reporting year',exact=True).select_option('unassigned')
+                assert page.get_by_role('button',name='Download reconciliation queue CSV').is_disabled()
+                page.get_by_label('Search local number or issue type').fill('')
+                page.get_by_label('Review status',exact=True).select_option('open')
+                _, rows=download(page,'Download reconciliation queue CSV')
+                assert rows[1:]==[['','','Historical','Missing year','normal','Open']]
                 page.get_by_role('button',name='Reports & Exports').click()
                 filename, rows = download(page,'Download open invoice balances CSV')
                 assert filename=='ffjc-open-invoices-2027.csv'
