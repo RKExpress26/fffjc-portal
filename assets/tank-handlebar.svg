@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 88" width="240" height="88">
+  <defs>
+    <linearGradient id="brass" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#f5d69c"/>
+      <stop offset=".52" stop-color="#e2b66c"/>
+      <stop offset="1" stop-color="#ba8946"/>
+    </linearGradient>
+    <path id="curl" d="M120 36C106 25 92 27 78 38 65 49 57 61 41 62 25 63 11 52 11 37 11 24 20 13 31 13 42 13 48 22 44 30 42 35 36 36 32 32 35 41 46 42 51 35 60 23 51 7 36 5 18 2 4 16 3 35 1 57 17 76 40 81 70 88 99 77 120 58Z"/>
+    <path id="sweep" d="M111 42C95 37 82 51 66 62 52 71 33 74 20 64m93-16C98 48 84 64 67 70c-8 3-17 6-25 5"/>
+  </defs>
+  <use href="#curl" fill="url(#brass)"/>
+  <use href="#curl" fill="url(#brass)" transform="translate(240 0) scale(-1 1)"/>
+  <g fill="none" stroke="#68441f" stroke-linecap="round" opacity=".44">
+    <use href="#sweep"/>
+    <use href="#sweep" transform="translate(240 0) scale(-1 1)"/>
+    <path d="M120 37c-2 7-2 13 0 21"/>
+  </g>
+</svg>
