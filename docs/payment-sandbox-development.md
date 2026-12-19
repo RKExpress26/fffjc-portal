@@ -32,3 +32,11 @@ Use the Stripe SDK to initialize clients and verify webhook signatures. Before s
 - No SQL migration is required to review this helper. A production migration, final authorization or launch remains outside this sandbox code change.
 
 References: [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment), [Stripe webhook verification](https://docs.stripe.com/webhooks), [Stripe idempotency](https://docs.stripe.com/api/idempotent_requests), and [Supabase Edge Function secrets](https://supabase.com/docs/guides/functions/secrets).
+
+## HTTP adapter contract
+
+The shared checkout and webhook handlers can be exercised entirely in a fixture. They have no deployed entry points and deliberately require these server-side integrations:
+
+- **Checkout:** configure exactly one sandbox staff browser origin; verify the bearer session with the trusted Auth service; resolve the active administrator or Treasurer using server-side data. Take only an invoice ID from the caller. The reservation adapter must derive its requester from the verified identity and return the persisted reservation plus its database creation timestamp. The storage adapter must atomically bind the exact test session to that reservation before the handler shares its Checkout URL. An uncertain result returns a generic retry status and never a URL.
+- **Webhook:** bind each handler to one named Stripe sandbox source in trusted code. Preserve original body bytes with a size cap before handing them to the existing SDK signature verifier. Persist successful observations atomically; an exact, previously processed payment is a successful duplicate, not a second posting. For unsettled/expired/failed observations, return success only when recorded or deduplicated; unknown or conclusively stale verified events can be ignored. A relevant event with missing binding or uncertain storage gets a retry response. The adapter does not bypass Stripe signature checks or require Stripe to send a Supabase user token.
+- **Before turning on hosted routes:** set rate/timeout limits, keep request bodies and access tokens out of logs, confirm the staff Auth and service-role RPC permissions, and test the two account-specific endpoints against Stripe Test. Do not infer a durable database write from a network success alone; verify the actual persistence result and deduplication constraints.
