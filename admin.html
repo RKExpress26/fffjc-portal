@@ -10,6 +10,7 @@ main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-co
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import { makeCsv, idBatches } from './assets/admin-csv.mjs';
+import { sponsorshipReport } from './assets/sponsor-report.mjs';
 const initialHash=new URLSearchParams(location.hash.slice(1));
 const initialQuery=new URLSearchParams(location.search);
 const linkType=initialHash.get('type')||initialQuery.get('type');
@@ -376,32 +377,67 @@ async function loadDashboard(){
  try{
  const [profiles,commitments,allCommitmentOwners]=await Promise.all([
  rows('sponsors','id,business_name,representative_name,email,phone,billing_address,website,notes,is_active'),
- rows('sponsorships','id,sponsor_id,event_id,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year)),
+ rows('sponsorships','id,sponsor_id,event_id,sponsorship_year,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year)),
  rows('sponsorships','id,sponsor_id')
  ]);
  if(!current())return;
  const committedSponsors=new Set(allCommitmentOwners.map(s=>s.sponsor_id));
  const confirmed=commitments.filter(s=>s.sponsorship_status==='confirmed');
- const names=new Map(profiles.map(s=>[s.id,s.business_name]));
+ const report=sponsorshipReport(year,commitments,profiles,events,invoices,payments);
+ const byId=new Map(commitments.map(s=>[s.id,s]));
+ const withCommitments=new Set(commitments.map(s=>s.sponsor_id));
+ const without=profiles.filter(p=>!withCommitments.has(p.id)).sort((a,b)=>a.business_name.localeCompare(b.business_name));
  const summary=node('div',undefined,'metrics');
- const sponsorInvoices=invoices.filter(i=>i.invoice_type==='sponsor'&&i.invoice_status!=='void');
- const received=sponsorInvoices.reduce((n,i)=>n+Math.round(net(i.id)*100),0)/100;
- const total=sum(confirmed,'contribution_amount');
- for(const [label,value,note] of [['Confirmed sponsors',new Set(confirmed.map(s=>s.sponsor_id)).size,'Unique businesses'],['Total commitments',money(total),'Confirmed commitments'],['Recorded payments',money(received),'Successful payments less refunds · non-void sponsor invoices'],['Commitments less recorded payments',money(total-received),'Not a reconciled balance']]){
- const tile=node('div',undefined,'tile');tile.append(node('small',label),node('div',value,'metric'),node('small',note));summary.append(tile);
+ for(const [label,value,note] of [
+  ['Confirmed sponsors',new Set(confirmed.map(s=>s.sponsor_id)).size,'Unique businesses for '+year],
+  ['Confirmed commitments',money(sum(confirmed,'contribution_amount')),'Before invoicing'],
+  ['Confirmed without issued invoice',money(sum(report.filter(r=>r.status==='confirmed'&&!r.invoiceNumbers),'amount')),'No linked issued invoice in '+year],
+  ['Outstanding on issued invoices',money(sum(report,'outstanding')),'Linked open invoices only'],
+ ]){
+  const tile=node('div',undefined,'tile');tile.append(node('small',label),node('div',value,'metric'),node('small',note));summary.append(tile);
  }
- panel.replaceChildren(summary,node('p','Payment arrangements and actual bank receipts may differ from recorded payments.','muted'));
+ panel.replaceChildren(summary,node('p','Annual totals above include all commitments for the year. They are not bank reconciliation. The list and CSV below reflect your filters.','muted'));
+ if(report.some(r=>r.state==='Review paid invoice'))panel.append(node('p','A paid invoice does not tie to its posted payments in this report. Review the invoice record before relying on the ledger.','muted'));
  const add=node('button','Add Sponsor');add.onclick=()=>editSponsor(null);panel.append(add);
- const sorted=[...commitments].sort((a,b)=>(names.get(a.sponsor_id)??'').localeCompare(names.get(b.sponsor_id)??''));
- if(!sorted.length)panel.append(node('p','No sponsorship commitments for this year.'));
- for(const s of sorted){
- const tile=node('div',undefined,'tile');tile.style.marginTop='10px';
- tile.append(node('strong',names.get(s.sponsor_id)??'Sponsor unavailable'),node('p',s.sponsorship_level),node('div',money(Number(s.contribution_amount)),'metric'),node('small','Commitment status: '+s.sponsorship_status));const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(s);tile.append(b);panel.append(tile);
+ const filters=node('div',undefined,'modules');
+ const makeFilter=(label,id,control)=>{
+  const group=node('div'),l=node('label',label);l.htmlFor=id;control.id=id;group.append(l,control);filters.append(group);return control;
+ };
+ const search=makeFilter('Search sponsor or level','sponsor-search',node('input'));search.type='search';
+ const status=makeFilter('Commitment status','sponsor-filter-status',node('select'));
+ const event=makeFilter('Associated event','sponsor-filter-event',node('select'));
+ function options(select,choices){for(const [value,label] of choices){const o=node('option',label);o.value=value;select.append(o);}}
+ const statuses=[...new Set(report.map(r=>r.status))].sort();
+ options(status,[['','All statuses'],...statuses.map(s=>[s,s.charAt(0).toUpperCase()+s.slice(1)])]);
+ const eventChoices=new Map(report.filter(r=>r.eventId).map(r=>[r.eventId,r.event]));
+ options(event,[['','All events'],['general','General sponsorship'],...eventChoices]);
+ const results=node('div'),output=node('div'),summaryText=node('p');
+ summaryText.setAttribute('role','status');panel.append(filters,summaryText,output,results);
+ function renderSponsors(){
+  if(!current())return;
+  const q=search.value.trim().toLocaleLowerCase();
+  const matched=report.filter(r=>(!q||[r.sponsor,r.level,r.event,r.invoiceNumbers].some(x=>String(x??'').toLocaleLowerCase().includes(q)))&&
+    (!status.value||r.status===status.value)&&(!event.value||(event.value==='general'?!r.eventId:r.eventId===event.value)));
+  const uncommitted=status.value||event.value?[]:without.filter(p=>p.business_name.toLocaleLowerCase().includes(q));
+  summaryText.textContent=matched.length+' commitments · '+uncommitted.length+' other sponsor profiles';
+  output.replaceChildren(exportButton('Download sponsorship commitments CSV','ffjc-sponsorships-'+year+'.csv',
+   ['Year','Sponsor','Event','Level','Commitment status','Committed (USD)','Expected payment date','Issued invoices','Net posted payments (USD)','Open invoice balance (USD)','Ledger state'],
+   matched.map(r=>[year,r.sponsor,r.event,r.level,r.status,r.amount,r.expected,r.invoiceNumbers,r.net,r.outstanding,r.state]),role,v));
+  results.replaceChildren();
+  if(!matched.length&&!uncommitted.length)results.append(node('p','No sponsorship records match these filters.'));
+  for(const r of matched){
+   const tile=node('div',undefined,'tile');tile.style.marginTop='10px';
+   tile.append(node('strong',r.sponsor),node('p',r.level+' · '+r.event),node('div',money(r.amount),'metric'),
+    node('p','Commitment: '+r.status+' · '+r.state));
+   if(r.invoiceNumbers)tile.append(node('p','Invoice: '+r.invoiceNumbers+' · Open balance: '+money(r.outstanding)));
+   const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(byId.get(r.id));tile.append(b);results.append(tile);
+  }
+  for(const profile of uncommitted){
+   const tile=node('div',undefined,'tile');tile.append(node('strong',profile.business_name),node('p','No commitment for '+year+' · '+(profile.is_active?'Active':'Inactive')));
+   const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(null,profile);tile.append(b);results.append(tile);
+  }
  }
- for(const profile of profiles.filter(p=>!commitments.some(s=>s.sponsor_id===p.id)).sort((a,b)=>a.business_name.localeCompare(b.business_name))){
- const tile=node('div',undefined,'tile');tile.append(node('strong',profile.business_name),node('p','No commitment for '+year+' · '+(profile.is_active?'Active':'Inactive')));
- const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(null,profile);tile.append(b);panel.append(tile);
- }
+ search.oninput=renderSponsors;status.onchange=renderSponsors;event.onchange=renderSponsors;renderSponsors();
  function editSponsor(profile){
  if(!current())return;
  const form=node('form',undefined,'tile');form.append(node('h3',profile?'Edit Sponsor':'Add Sponsor'));
@@ -549,7 +585,7 @@ async function loadDashboard(){
   const balance=i=>Math.max(0,Math.round((Number(i.total_amount)-net(i.id))*100))/100;
   const reportList=[
    ['Membership summary','membership',['Year','Local','Status','Dues-paying members','Charge (USD)'],memberships.map(m=>[year,localName(m.local_id),m.membership_status,amount(m.dues_paying_members),amount(m.effective_dues_amount)])],
-   ['Event registration summary','registrations',['Year','Event','Local','Status','Attendees listed','Historical seats purchased','Charge (USD)','Review required'],regs.map(r=>[year,events.find(e=>e.id===r.event_id)?.event_name,localName(r.local_id),r.registration_status,amount(r.attendee_count),amount(r.historical_purchased_quantity),amount(r.effective_registration_amount),r.reconciliation_required?'Yes':'No'])],
+   ['Published event registration summary','registrations',['Year','Event','Local','Status','Attendees listed','Historical seats purchased','Charge (USD)','Review required'],regs.map(r=>[year,events.find(e=>e.id===r.event_id)?.event_name,localName(r.local_id),r.registration_status,amount(r.attendee_count),amount(r.historical_purchased_quantity),amount(r.effective_registration_amount),r.reconciliation_required?'Yes':'No'])],
    ['Open invoice balances','open-invoices',['Year','Invoice','Type','Status','Invoice total (USD)','Net successful posted payments (USD)','Outstanding (USD)'],invoices.filter(i=>['unpaid','partially_paid'].includes(i.invoice_status)).map(i=>[year,i.invoice_number,i.invoice_type,i.invoice_status,Number(i.total_amount),net(i.id),balance(i)])],
   ];
   const panel=$('detailrows');panel.replaceChildren();
@@ -558,6 +594,7 @@ async function loadDashboard(){
    group.append(node('h3',title),node('p',data.length+' records'),exportButton('Download '+title.toLowerCase()+' CSV','ffjc-'+slug+'-'+year+'.csv',headers,data,role,v));
    panel.append(group);
   }
+  const sponsorsReport=node('button','Go to sponsorship report','secondary');sponsorsReport.onclick=showSponsors;panel.append(sponsorsReport);
   panel.append(node('p','Open invoice balances are ledger totals, not processor payout reconciliation. Find attendee exports in Attendee roster.','muted'));
  });
  if(role==='administrator')moduleButton('Administration','Under development — staff and pricing controls');

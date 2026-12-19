@@ -48,8 +48,24 @@ DATA = {
         {'id':'a27','registration_id':'reg-27','first_name':'=Fictional','last_name':'Person','attendee_status':'confirmed','checked_in':False},
         {'id':'a28','registration_id':'reg-28','first_name':'Future','last_name':'Person','attendee_status':'confirmed','checked_in':False},
     ],
-    'invoices':[{'id':'invoice','invoice_number':'TEST-D-1','invoice_type':'dues','invoice_status':'partially_paid','invoice_year':2027,'total_amount':70,'subtotal':70,'local_id':'local'}],
-    'payments':[{'id':'pay','invoice_id':'invoice','transaction_type':'payment','payment_status':'succeeded','amount':20,'actual_processing_fee':0}],
+    'sponsors':[
+        {'id':'sp1','business_name':'Apples Sponsor','email':'not-for-export@example.invalid','is_active':True},
+        {'id':'sp2','business_name':'Bananas Sponsor','is_active':True},
+        {'id':'sp3','business_name':'No Commitment Sponsor','is_active':True},
+    ],
+    'sponsorships':[
+        {'id':'s27a','sponsor_id':'sp1','event_id':'event-27','sponsorship_year':2027,'sponsorship_status':'confirmed','sponsorship_level':'Presenting','contribution_amount':400},
+        {'id':'s27b','sponsor_id':'sp2','event_id':None,'sponsorship_year':2027,'sponsorship_status':'pending','sponsorship_level':'Networking','contribution_amount':50},
+        {'id':'s28','sponsor_id':'sp2','event_id':'event-28','sponsorship_year':2028,'sponsorship_status':'confirmed','sponsorship_level':'Education','contribution_amount':1000},
+    ],
+    'invoices':[{'id':'invoice','invoice_number':'TEST-D-1','invoice_type':'dues','invoice_status':'partially_paid','invoice_year':2027,'total_amount':70,'subtotal':70,'local_id':'local'},
+      {'id':'sponsor-invoice','invoice_number':'TEST-S-1','invoice_type':'sponsor','invoice_status':'partially_paid','invoice_year':2027,'total_amount':400,'subtotal':400,'sponsorship_id':'s27a'},
+      {'id':'void-invoice','invoice_number':'TEST-S-VOID','invoice_type':'sponsor','invoice_status':'void','invoice_year':2027,'total_amount':50,'subtotal':50,'sponsorship_id':'s27b'},
+      {'id':'future-invoice','invoice_number':'TEST-2028','invoice_type':'sponsor','invoice_status':'unpaid','invoice_year':2028,'total_amount':1000,'subtotal':1000,'sponsorship_id':'s28'}],
+    'payments':[{'id':'pay','invoice_id':'invoice','transaction_type':'payment','payment_status':'succeeded','amount':20,'actual_processing_fee':0},
+      {'id':'p2','invoice_id':'sponsor-invoice','transaction_type':'payment','payment_status':'succeeded','amount':150,'actual_processing_fee':7},
+      {'id':'p3','invoice_id':'sponsor-invoice','transaction_type':'refund','payment_status':'succeeded','amount':30,'actual_processing_fee':0},
+      {'id':'p4','invoice_id':'sponsor-invoice','transaction_type':'payment','payment_status':'failed','amount':100,'actual_processing_fee':0}],
 }
 
 def intercept(route):
@@ -93,7 +109,24 @@ def main():
             else:
                 page.get_by_role('button',name='Reports & Exports').click()
                 filename, rows = download(page,'Download open invoice balances CSV')
-                assert filename=='ffjc-open-invoices-2027.csv' and rows[1][-3:]==['70','20','50']
+                assert filename=='ffjc-open-invoices-2027.csv'
+                by_invoice={r[1]:r[-3:] for r in rows[1:]}
+                assert by_invoice=={'TEST-D-1':['70','20','50'],'TEST-S-1':['400','120','280']}
+                page.get_by_role('button',name='Go to sponsorship report').click()
+                page.get_by_label('Search sponsor or level').fill('apples')
+                filename, rows=download(page,'Download sponsorship commitments CSV')
+                assert filename=='ffjc-sponsorships-2027.csv' and len(rows)==2
+                assert rows[1][1:5]==['Apples Sponsor','Synthetic Seminar','Presenting','confirmed']
+                assert rows[1][-4:]==['TEST-S-1','120','280','Balance due']
+                assert not any('not-for-export' in cell for row in rows for cell in row)
+                page.get_by_label('Search sponsor or level').fill('')
+                page.get_by_label('Associated event').select_option('general')
+                _, rows=download(page,'Download sponsorship commitments CSV')
+                assert len(rows)==2 and rows[1][1:3]==['Bananas Sponsor','General sponsorship']
+                assert rows[1][-4:]==['','','','No issued invoice']
+                page.get_by_label('Commitment status').select_option('confirmed')
+                assert page.get_by_role('button',name='Download sponsorship commitments CSV').is_disabled()
+                page.get_by_role('button',name='Reports & Exports').click()
                 _, rows=download(page,'Download membership summary CSV')
                 assert rows[1][-2:]==['10','70']
                 page.get_by_role('button',name='Attendee roster').click()
