@@ -176,31 +176,42 @@ async function loadDashboard(){
  if(v!==loadVersion)return;
  if(pe||!profile?.is_active||profile.staff_role!==role){await logout();return}
  const privileged=role==='administrator'||role==='treasurer';
- async function selectedAttendees(ids,fields,current){
-  const result=[];
-  for(const idsForQuery of idBatches(ids)){
-   if(!current())break;
-   result.push(...await rows('attendees',fields,q=>q.in('registration_id',idsForQuery)));
+ $('year').hidden=!privileged;
+ document.querySelector('label[for="year"]').hidden=!privileged;
+ const dashboardCurrent=()=>v===loadVersion&&staffRole===role;
+ async function scopedRows(table,fields,column,ids,current=dashboardCurrent){
+  const values=new Set(ids),result=[];
+  for(const batch of idBatches(values)){
+   if(!current())return [];
+   const data=await rows(table,fields,q=>q.in(column,batch));
+   if(!current())return [];
+   if(data.some(row=>!values.has(row[column])))throw Error('Unexpected scope');
+   if(result.length+data.length>50000)throw Error('Record limit reached');
+   result.push(...data);
   }
   return result;
  }
- const [events,locals,attendees,memberships,registrations,invoices,payments,overpayments,queue,financeCommitments]=await Promise.all([
+ const [events,locals,attendees,memberships,invoices,queue,financeCommitments]=await Promise.all([
  rows('events','id,event_name,event_year,attendance_goal',q=>q.eq('event_year',year).eq('is_published',true)),
  privileged?rows('locals','id,local_number,local_name'):Promise.resolve([]),
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
  privileged?rows('memberships','id,local_id,membership_year,membership_status,dues_paying_members,effective_dues_amount',q=>q.eq('membership_year',year)):Promise.resolve([]),
- privileged?rows('registrations','id,event_id,local_id,registration_status,attendee_count,effective_registration_amount,historical_purchased_quantity,is_historical_import,reconciliation_required'):Promise.resolve([]),
  privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id,local_id,payee_name,original_invoice_date,issued_at,sponsorship_id',q=>q.eq('invoice_year',year)):Promise.resolve([]),
- privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee'):Promise.resolve([]),
- privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date'):Promise.resolve([]),
  privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
  privileged?rows('sponsorships','id,contribution_amount,sponsorship_status',q=>q.eq('sponsorship_year',year).eq('sponsorship_status','confirmed')):Promise.resolve([])
  ]);
- if(v!==loadVersion||staffRole!==role)return;
+ if(!dashboardCurrent())return;
+ const eventIds=new Set(events.map(e=>e.id));
+ const [regs,payments,over]=privileged?await Promise.all([
+  scopedRows('registrations','id,event_id,local_id,registration_status,attendee_count,effective_registration_amount,historical_purchased_quantity,is_historical_import,reconciliation_required','event_id',eventIds),
+  scopedRows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee','invoice_id',invoices.map(i=>i.id)),
+  scopedRows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date','event_id',eventIds),
+ ]):[[],[],[]];
+ if(!dashboardCurrent())return;
+ const regIds=new Set(regs.map(r=>r.id));
+ const roster=privileged?await scopedRows('attendees','id,registration_id,attendee_status','registration_id',regIds):[];
+ if(!dashboardCurrent())return;
  $('metrics').replaceChildren();
- const eventIds=new Set(events.map(e=>e.id)),regs=registrations.filter(r=>eventIds.has(r.event_id)),regIds=new Set(regs.map(r=>r.id));
- const roster=privileged?await selectedAttendees(regIds,'id,registration_id,attendee_status',()=>v===loadVersion&&staffRole===role):[];
- if(v!==loadVersion||staffRole!==role)return;
  const localName=id=>{const l=locals.find(x=>x.id===id);return l?l.local_number+' — '+l.local_name:'Unknown local'};
  const net=id=>payments.filter(p=>p.invoice_id===id&&p.payment_status==='succeeded').reduce((n,p)=>n+Math.round(Number(p.amount)*100)*(p.transaction_type==='refund'?-1:1),0)/100;
  if(privileged){
@@ -211,7 +222,6 @@ async function loadDashboard(){
  const paidRegs=liveRegs.filter(r=>invoices.some(i=>i.registration_id===r.id&&i.invoice_status==='paid'));
  const purchased=paidRegs.reduce((n,r)=>n+Number(r.is_historical_import?r.historical_purchased_quantity??0:r.attendee_count),0);
  const selectedPayments=payments.filter(p=>p.payment_status==='succeeded'&&invoices.some(i=>i.id===p.invoice_id));
- const over=overpayments.filter(o=>eventIds.has(o.event_id));
  const sum=(arr,key)=>arr.reduce((n,x)=>n+Math.round(Number(x[key]??0)*100),0)/100;
  const gross=sum(selectedPayments.filter(p=>p.transaction_type==='payment'),'amount')+sum(over,'original_amount');
  const refunds=sum(selectedPayments.filter(p=>p.transaction_type==='refund'),'amount')+sum(over,'refunded_amount');
@@ -355,7 +365,7 @@ async function loadDashboard(){
   $('detailrows').replaceChildren(wait);
   const current=()=>wait.isConnected&&v===loadVersion&&staffRole===role;
   try{
-   const a=await selectedAttendees(regIds,'id,registration_id,first_name,last_name,attendee_status,checked_in',current);
+   const a=await scopedRows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in','registration_id',regIds,current);
    if(!current())return;
    const byId=new Map(regs.map(r=>[r.id,r]));
    const eventsById=new Map(events.map(e=>[e.id,e.event_name]));
@@ -601,7 +611,7 @@ async function loadDashboard(){
 
  }else{
  metric('Attendee records',attendees.length,'All years · event staff access');
- moduleButton('Attendee roster','All years — year filtering requires additional permissions',()=>showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],attendees,'All years. Event staff cannot read registration details.'));
+ moduleButton('Attendee roster','All years — read-only event staff access',()=>showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],attendees,'All years. Event staff cannot read registration details.'));
  }
  msg('');
  }catch{if(v===loadVersion){$('metrics').replaceChildren(node('p','Database records unavailable. No totals calculated.'));$('modules').replaceChildren();msg('Refresh or sign in again.');}}

@@ -104,6 +104,7 @@ def main():
             elif role=='event_staff':
                 page.get_by_role('button',name='Attendee roster').wait_for()
                 assert not page.get_by_role('button',name='Reports & Exports').is_visible()
+                assert not page.get_by_label('Operating year').is_visible()
                 page.get_by_role('button',name='Attendee roster').click()
                 assert not page.get_by_role('button',name='Download attendee roster CSV').is_visible()
             else:
@@ -133,7 +134,12 @@ def main():
                 filename, rows=download(page,'Download attendee roster CSV')
                 assert filename=='ffjc-attendees-2027.csv' and len(rows)==2
                 assert rows[1][:3]==['Synthetic Seminar','F-000 — Fictional Local',"'=Fictional"]
-                assert all(f==['attendees','registration_id',['reg-27']] for f in page.evaluate('fixtureFilters'))
+                filters=page.evaluate('fixtureFilters')
+                assert all(f[2]==['reg-27'] for f in filters if f[:2]==['attendees','registration_id'])
+                assert ['registrations','event_id',['event-27']] in filters
+                assert ['historical_overpayments','event_id',['event-27']] in filters
+                assert all('future-invoice' not in f[2] for f in filters if f[:2]==['payments','invoice_id'])
+                assert any(f[:2]==['payments','invoice_id'] for f in filters)
                 page.locator('#year').select_option('2028')
                 page.get_by_role('button',name='Attendee roster').click()
                 _, rows=download(page,'Download attendee roster CSV')
