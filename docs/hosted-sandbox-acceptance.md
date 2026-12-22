@@ -45,6 +45,17 @@ For each fixture compare the invoice number/prefix, line items, status, ledger, 
 
 Record separately which cases are **implemented**, **fixture-tested**, **hosted-verified**, or **blocked**. Capture UTC time, source branch/commit, schema version, account label (Dues or Training), synthetic fixture label, expected and actual amounts in cents, and pass/fail. Keep raw webhook bodies, checkout URLs, identifiers that grant access, and secrets out of Git, reports, and screenshots.
 
+### Legacy dues reconciliation: one-record preflight
+
+Before designing an importer or pulling a full export, have an authorized finance reviewer use the existing private bookkeeping workspace to check **one already-known dues payment**. This is a read-only check, not a new payment or a membership update.
+
+1. In the existing dues form, inspect the selected record and confirm whether the form export includes a stable submission identifier and an actual processor transaction reference. `Transaction ID` is a candidate, not a guaranteed header or object type. It may be necessary to inspect the payment field separately.
+2. In the intended **Dues** Stripe account, determine whether that exact reference resolves to a successful payment. The itemized Balance summary offers optional `source_id` and `payment_intent_id` columns; verify which field, if any, carries the same identifier. Multiple ledger entries can share a payment intent; do not count refunds or fees as separate dues payments. Cross-check gross amount, currency, status, refund state and the correct dues year. A form submission, bank payout, customer name or matching date and amount alone is not payment evidence.
+3. Report the verified headers, identifier type and match/no-match result only. Keep all record values in the restricted finance workspace. If the reference is missing, maps to multiple unresolved payments, or appears in the wrong account, record an exception; don’t infer the match or activate a member.
+4. After the mapping is confirmed, test the planned import with synthetic repeated submissions, repeated processor references, wrong accounts, partial/refunded payments, and missing identifiers. Use the exact account plus confirmed processor payment identity to prevent duplicate credits; retain form and submission identities for audit. Keep the legacy route running and avoid opening a second collection path while doing this review.
+
+References: [Jotform submission export](https://www.jotform.com/help/73-how-to-download-form-submissions-as-excel-csv-pdf/), [Jotform Stripe payment reference guidance](https://www.jotform.com/answers/42506561-stripe-payment-integration-how-to-access-payments-and-connect-to-crm), and [Stripe Balance summary report](https://docs.stripe.com/reports/balance).
+
 ## 4. Go/no-go
 
 - No approval request while there are unexplained balance differences, duplicate postings, cross-account results, unresolved authorization gaps, or no verified rollback. Waiting for access is not a test failure and is not a pass.
