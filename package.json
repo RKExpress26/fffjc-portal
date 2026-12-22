@@ -1,0 +1,10 @@
+{
+  "name": "fffjc-portal-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "stripe": "23.4.0"
+  }
+}

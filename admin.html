@@ -9,6 +9,8 @@ main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-co
 <p id="status" role="status" aria-live="polite">Connecting securely…</p><footer>Authorized Joint Council personnel only.<p><a href="/">Return to Joint Council website</a></p></footer></main>
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+import { makeCsv, idBatches } from './assets/admin-csv.mjs';
+import { sponsorshipReport } from './assets/sponsor-report.mjs';
 const initialHash=new URLSearchParams(location.hash.slice(1));
 const initialQuery=new URLSearchParams(location.search);
 const linkType=initialHash.get('type')||initialQuery.get('type');
@@ -57,33 +59,71 @@ function showTable(title,fields,data,note='Read-only records for the selected ye
  const t=node('table'),head=node('thead'),tr=node('tr');for(const [label] of fields)tr.append(node('th',label));head.append(tr);t.append(head);const body=node('tbody');
  for(const item of data){const row=node('tr');for(const [,key] of fields)row.append(node('td',typeof key==='function'?key(item):item[key]??'—'));body.append(row)}t.append(body);$('detailrows').append(t);
 }
+function exportButton(label, filename, headers, data, expectedRole, expectedVersion){
+ const b=node('button',label,'secondary');
+ b.type='button';b.disabled=!data.length;
+ b.onclick=()=>{
+  if(loadVersion!==expectedVersion||staffRole!==expectedRole||!b.isConnected)return;
+  const url=URL.createObjectURL(new Blob(['\uFEFF',makeCsv(headers,data)],{type:'text/csv;charset=utf-8'}));
+  const link=node('a');link.href=url;link.download=filename;link.hidden=true;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ return b;
+}
 let reviewVersion=0;
 const statusLabel=s=>({open:'Open',under_review:'Under Review',resolved:'Resolved — administrative review only'}[s]??'Unknown');
-async function showQueue(queue,fmt){
- ++reviewVersion;
- showTable('Reconciliation Center',[],[],'Select an issue to review. Reference amounts are not confirmed outstanding balances.');
- const root=$('detailrows');root.replaceChildren();
- if(!queue.length){root.append(node('p','No outstanding underlying issues found.'));return}
- const version=reviewVersion,load=loadVersion;
- root.append(node('p','Loading review statuses…'));
+async function showQueue(queue,fmt,year,state={}){
+ const version=++reviewVersion,load=loadVersion,role=staffRole;
+ if(!['administrator','treasurer'].includes(role))return;
+ showTable('Reconciliation Center',[],[],'Includes '+year+' and issues with no reporting year. Reference amounts are not outstanding balances.');
+ const root=$('detailrows');
+ const panel=node('section');root.replaceChildren(panel);
+ const current=()=>version===reviewVersion&&load===loadVersion&&staffRole===role&&root.contains(panel);
+ if(!queue.length){panel.append(node('p','No outstanding underlying issues found.'));return}
+ panel.append(node('p','Loading review statuses…'));
  let decisions;
- try{decisions=await rows('reconciliation_resolutions','id,issue_id,resolution_status');}catch{if(version===reviewVersion&&load===loadVersion&&root.contains(root.lastElementChild)&&$('detailtitle').textContent==='Reconciliation Center')root.replaceChildren(node('p','Unable to load review statuses. Refresh and retry.'));return}
- if(version!==reviewVersion||load!==loadVersion||$('detailtitle').textContent!=='Reconciliation Center')return;
- root.replaceChildren();
- const byIssue=new Map(decisions.map(d=>[d.issue_id,d.resolution_status]));
- for(const q of queue){
+ try{decisions=await rows('reconciliation_resolutions','id,issue_id,resolution_status');}catch{if(current())panel.replaceChildren(node('p','Unable to load review statuses. Refresh and retry.'));return}
+ if(!current())return;
+ panel.replaceChildren();
+ const byIssue=new Map(decisions.map(d=>[String(d.issue_id),d.resolution_status]));
+ const statusOf=q=>byIssue.get(String(q.issue_id))??'open';
+ const controls=node('div',undefined,'modules');
+ function filter(label,id,control){const l=node('label',label),group=node('div');control.id=id;l.htmlFor=id;group.append(l,control);controls.append(group);return control}
+ function choice(label,id,options){const select=filter(label,id,node('select'));for(const [value,title] of options){const option=node('option',title);option.value=value;select.append(option)}return select}
+ const search=filter('Search local number or issue type','reconciliation-search',node('input'));search.type='search';search.value=state.search??'';
+ const status=choice('Review status','reconciliation-status',[['','All statuses'],...['open','under_review','resolved'].map(x=>[x,statusLabel(x)])]);status.value=state.status??'';
+ const scope=choice('Reporting year','reconciliation-scope',[['','Selected year and unassigned'],['year',String(year)],['unassigned','Unassigned only']]);scope.value=state.scope??'';
+ const count=node('p');count.setAttribute('role','status');
+ const output=node('div'),results=node('div');
+ panel.append(controls,count,output,node('p','CSV contains issue metadata only. Administrative review does not clear the underlying discrepancy.','muted'),results);
+ function render(){
+ if(!current())return;
+ const value=search.value.trim().toLowerCase();
+ const list=queue.filter(q=>(!value||[q.local_number,q.issue_type].some(x=>String(x??'').toLowerCase().includes(value)))&&
+ (!status.value||status.value===statusOf(q))&&
+ (!scope.value||(scope.value==='unassigned'?q.reporting_year==null:String(q.reporting_year)===String(year))));
+ count.textContent=list.length+' of '+queue.length+' underlying issues';
+ output.replaceChildren(exportButton('Download reconciliation queue CSV','ffjc-reconciliation-queue-'+year+'.csv',
+ ['Reporting year','Local number','Category','Issue type','Priority','Administrative review status'],
+ list.map(q=>[q.reporting_year,q.local_number,q.issue_category,q.issue_type,q.priority,statusLabel(statusOf(q))]),role,load));
+ results.replaceChildren();
+ if(!list.length){results.append(node('p','No issues match these filters.'));return}
+ for(const q of list){
  const item=node('div',undefined,'tile');
- item.append(node('strong',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('small','Priority: '+q.priority+' · Reference: '+fmt(q.reference_amount)),node('p','Administrative status: '+statusLabel(byIssue.get(String(q.issue_id))??'open')));
- const b=node('button','Review');b.onclick=()=>reviewIssue(q,queue,fmt);item.append(b);root.append(item);
+ item.append(node('strong',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('small','Year: '+(q.reporting_year??'Unassigned')+' · Priority: '+q.priority+' · Reference: '+fmt(q.reference_amount)),node('p','Administrative status: '+statusLabel(statusOf(q))));
+ const button=node('button','Review');button.onclick=()=>{if(current())reviewIssue(q,()=>showQueue(queue,fmt,year,{search:search.value,status:status.value,scope:scope.value}),fmt)};item.append(button);results.append(item);
  }
+ }
+ search.oninput=render;status.onchange=render;scope.onchange=render;render();
 }
-async function reviewIssue(q,queue,fmt){
+async function reviewIssue(q,returnToQueue,fmt){
  const version=++reviewVersion,load=loadVersion;
  const current=()=>version===reviewVersion&&load===loadVersion&&['administrator','treasurer'].includes(staffRole)&&$('detailrows').contains(panel);
  $('detailtitle').textContent='Review Reconciliation Issue';
  $('detailnote').textContent='Notes document findings; they do not resolve the issue or change financial records.';
  const root=$('detailrows'),panel=node('div',undefined,'tile');root.replaceChildren(panel);
- const back=node('button','Back to reconciliation center','secondary');back.onclick=()=>showQueue(queue,fmt);
+ const back=node('button','Back to reconciliation center','secondary');back.onclick=()=>{if(current())returnToQueue()};
  panel.append(back,node('h3',(q.local_number??'Unassigned local')+' — '+q.issue_type),node('p',q.issue_description),node('p','Reference amount: '+fmt(q.reference_amount)),node('h3','Previous notes'));
  const history=node('div'),status=node('p','Loading notes…');status.setAttribute('role','status');
  const label=node('label','Add administrative note');label.htmlFor='reconciliation-note';
@@ -162,22 +202,42 @@ async function loadDashboard(){
  if(v!==loadVersion)return;
  if(pe||!profile?.is_active||profile.staff_role!==role){await logout();return}
  const privileged=role==='administrator'||role==='treasurer';
- const [events,locals,attendees,memberships,registrations,invoices,payments,overpayments,queue,roster,financeCommitments]=await Promise.all([
+ $('year').hidden=!privileged;
+ document.querySelector('label[for="year"]').hidden=!privileged;
+ const dashboardCurrent=()=>v===loadVersion&&staffRole===role;
+ async function scopedRows(table,fields,column,ids,current=dashboardCurrent){
+  const values=new Set(ids),result=[];
+  for(const batch of idBatches(values)){
+   if(!current())return [];
+   const data=await rows(table,fields,q=>q.in(column,batch));
+   if(!current())return [];
+   if(data.some(row=>!values.has(row[column])))throw Error('Unexpected scope');
+   if(result.length+data.length>50000)throw Error('Record limit reached');
+   result.push(...data);
+  }
+  return result;
+ }
+ const [events,locals,attendees,memberships,invoices,queue,financeCommitments]=await Promise.all([
  rows('events','id,event_name,event_year,attendance_goal',q=>q.eq('event_year',year).eq('is_published',true)),
  privileged?rows('locals','id,local_number,local_name'):Promise.resolve([]),
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
  privileged?rows('memberships','id,local_id,membership_year,membership_status,dues_paying_members,effective_dues_amount',q=>q.eq('membership_year',year)):Promise.resolve([]),
- privileged?rows('registrations','id,event_id,local_id,registration_status,attendee_count,effective_registration_amount,historical_purchased_quantity,is_historical_import,reconciliation_required'):Promise.resolve([]),
  privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id,local_id,payee_name,original_invoice_date,issued_at,sponsorship_id',q=>q.eq('invoice_year',year)):Promise.resolve([]),
- privileged?rows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee'):Promise.resolve([]),
- privileged?rows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date'):Promise.resolve([]),
  privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
- privileged?rows('attendees','id,registration_id,attendee_status'):Promise.resolve([]),
  privileged?rows('sponsorships','id,contribution_amount,sponsorship_status',q=>q.eq('sponsorship_year',year).eq('sponsorship_status','confirmed')):Promise.resolve([])
  ]);
- if(v!==loadVersion||staffRole!==role)return;
+ if(!dashboardCurrent())return;
+ const eventIds=new Set(events.map(e=>e.id));
+ const [regs,payments,over]=privileged?await Promise.all([
+  scopedRows('registrations','id,event_id,local_id,registration_status,attendee_count,effective_registration_amount,historical_purchased_quantity,is_historical_import,reconciliation_required','event_id',eventIds),
+  scopedRows('payments','id,invoice_id,transaction_type,amount,payment_status,actual_processing_fee','invoice_id',invoices.map(i=>i.id)),
+  scopedRows('historical_overpayments','id,event_id,local_id,original_amount,refunded_amount,actual_processing_fee,refund_discrepancy,refund_reconciliation_required,original_charge_date,refund_date','event_id',eventIds),
+ ]):[[],[],[]];
+ if(!dashboardCurrent())return;
+ const regIds=new Set(regs.map(r=>r.id));
+ const roster=privileged?await scopedRows('attendees','id,registration_id,attendee_status','registration_id',regIds):[];
+ if(!dashboardCurrent())return;
  $('metrics').replaceChildren();
- const eventIds=new Set(events.map(e=>e.id)),regs=registrations.filter(r=>eventIds.has(r.event_id)),regIds=new Set(regs.map(r=>r.id));
  const localName=id=>{const l=locals.find(x=>x.id===id);return l?l.local_number+' — '+l.local_name:'Unknown local'};
  const net=id=>payments.filter(p=>p.invoice_id===id&&p.payment_status==='succeeded').reduce((n,p)=>n+Math.round(Number(p.amount)*100)*(p.transaction_type==='refund'?-1:1),0)/100;
  if(privileged){
@@ -188,7 +248,6 @@ async function loadDashboard(){
  const paidRegs=liveRegs.filter(r=>invoices.some(i=>i.registration_id===r.id&&i.invoice_status==='paid'));
  const purchased=paidRegs.reduce((n,r)=>n+Number(r.is_historical_import?r.historical_purchased_quantity??0:r.attendee_count),0);
  const selectedPayments=payments.filter(p=>p.payment_status==='succeeded'&&invoices.some(i=>i.id===p.invoice_id));
- const over=overpayments.filter(o=>eventIds.has(o.event_id));
  const sum=(arr,key)=>arr.reduce((n,x)=>n+Math.round(Number(x[key]??0)*100),0)/100;
  const gross=sum(selectedPayments.filter(p=>p.transaction_type==='payment'),'amount')+sum(over,'original_amount');
  const refunds=sum(selectedPayments.filter(p=>p.transaction_type==='refund'),'amount')+sum(over,'refunded_amount');
@@ -325,8 +384,26 @@ async function loadDashboard(){
  search.oninput=render;render();
  }
  moduleButton('Historical Overpayments','View original charges and refunds',()=>showTable('Historical Overpayments',[['Local',o=>localName(o.local_id)],['Captured',o=>money(o.original_amount)],['Refunded',o=>money(o.refunded_amount)],['Fee',o=>money(o.actual_processing_fee)],['Difference',o=>fmt(o.refund_discrepancy)],['Review',o=>o.refund_reconciliation_required?'Required':'—']],over));
- moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt));
- moduleButton('Attendee roster','Load attendees for selected year',async()=>{const token=loadVersion;try{const a=await rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in');if(token===loadVersion&&staffRole===role)showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],a.filter(a=>regIds.has(a.registration_id)))}catch{if(token===loadVersion)msg('Unable to load attendee roster.')}});
+ moduleButton('Reconciliation Center',queue.length+' underlying issues · includes unassigned-year items',()=>showQueue(queue,fmt,year));
+ moduleButton('Attendee roster','View and export attendees for the selected year',async()=>{
+  const wait=node('p','Loading attendee roster…');
+  showTable('Attendee roster',[],[],'Operating year '+year+' · Published events only.');
+  $('detailrows').replaceChildren(wait);
+  const current=()=>wait.isConnected&&v===loadVersion&&staffRole===role;
+  try{
+   const a=await scopedRows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in','registration_id',regIds,current);
+   if(!current())return;
+   const byId=new Map(regs.map(r=>[r.id,r]));
+   const eventsById=new Map(events.map(e=>[e.id,e.event_name]));
+   const r=a.filter(x=>byId.has(x.registration_id)).map(x=>{
+    const reg=byId.get(x.registration_id);
+    return {...x,event:eventsById.get(reg.event_id),local:localName(reg.local_id),registration_status:reg.registration_status,checkin:x.checked_in?'Yes':'No'};
+   });
+   const cols=[['Event','event'],['Local','local'],['First name','first_name'],['Last name','last_name'],['Registration status','registration_status'],['Attendee status','attendee_status'],['Checked in','checkin']];
+   showTable('Attendee roster',cols,r,'Operating year '+year+' · Includes attendee and registration statuses. Staff use only.');
+   $('detailrows').prepend(exportButton('Download attendee roster CSV','ffjc-attendees-'+year+'.csv',cols.map(c=>c[0]),r.map(x=>cols.map(c=>x[c[1]])),role,v));
+  }catch{if(current())wait.textContent='Unable to load the complete attendee roster. Retry before exporting.'}
+ });
  moduleButton('Sponsors & Partners','View annual sponsorship commitments',showSponsors);
  async function showSponsors(){
  const token=++reviewVersion;
@@ -336,32 +413,67 @@ async function loadDashboard(){
  try{
  const [profiles,commitments,allCommitmentOwners]=await Promise.all([
  rows('sponsors','id,business_name,representative_name,email,phone,billing_address,website,notes,is_active'),
- rows('sponsorships','id,sponsor_id,event_id,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year)),
+ rows('sponsorships','id,sponsor_id,event_id,sponsorship_year,sponsorship_level,contribution_amount,sponsorship_status,expected_payment_date,notes',q=>q.eq('sponsorship_year',year)),
  rows('sponsorships','id,sponsor_id')
  ]);
  if(!current())return;
  const committedSponsors=new Set(allCommitmentOwners.map(s=>s.sponsor_id));
  const confirmed=commitments.filter(s=>s.sponsorship_status==='confirmed');
- const names=new Map(profiles.map(s=>[s.id,s.business_name]));
+ const report=sponsorshipReport(year,commitments,profiles,events,invoices,payments);
+ const byId=new Map(commitments.map(s=>[s.id,s]));
+ const withCommitments=new Set(commitments.map(s=>s.sponsor_id));
+ const without=profiles.filter(p=>!withCommitments.has(p.id)).sort((a,b)=>a.business_name.localeCompare(b.business_name));
  const summary=node('div',undefined,'metrics');
- const sponsorInvoices=invoices.filter(i=>i.invoice_type==='sponsor'&&i.invoice_status!=='void');
- const received=sponsorInvoices.reduce((n,i)=>n+Math.round(net(i.id)*100),0)/100;
- const total=sum(confirmed,'contribution_amount');
- for(const [label,value,note] of [['Confirmed sponsors',new Set(confirmed.map(s=>s.sponsor_id)).size,'Unique businesses'],['Total commitments',money(total),'Confirmed commitments'],['Recorded payments',money(received),'Successful payments less refunds · non-void sponsor invoices'],['Commitments less recorded payments',money(total-received),'Not a reconciled balance']]){
- const tile=node('div',undefined,'tile');tile.append(node('small',label),node('div',value,'metric'),node('small',note));summary.append(tile);
+ for(const [label,value,note] of [
+  ['Confirmed sponsors',new Set(confirmed.map(s=>s.sponsor_id)).size,'Unique businesses for '+year],
+  ['Confirmed commitments',money(sum(confirmed,'contribution_amount')),'Before invoicing'],
+  ['Confirmed without issued invoice',money(sum(report.filter(r=>r.status==='confirmed'&&!r.invoiceNumbers),'amount')),'No linked issued invoice in '+year],
+  ['Outstanding on issued invoices',money(sum(report,'outstanding')),'Linked open invoices only'],
+ ]){
+  const tile=node('div',undefined,'tile');tile.append(node('small',label),node('div',value,'metric'),node('small',note));summary.append(tile);
  }
- panel.replaceChildren(summary,node('p','Payment arrangements and actual bank receipts may differ from recorded payments.','muted'));
+ panel.replaceChildren(summary,node('p','Annual totals above include all commitments for the year. They are not bank reconciliation. The list and CSV below reflect your filters.','muted'));
+ if(report.some(r=>r.state==='Review paid invoice'))panel.append(node('p','A paid invoice does not tie to its posted payments in this report. Review the invoice record before relying on the ledger.','muted'));
  const add=node('button','Add Sponsor');add.onclick=()=>editSponsor(null);panel.append(add);
- const sorted=[...commitments].sort((a,b)=>(names.get(a.sponsor_id)??'').localeCompare(names.get(b.sponsor_id)??''));
- if(!sorted.length)panel.append(node('p','No sponsorship commitments for this year.'));
- for(const s of sorted){
- const tile=node('div',undefined,'tile');tile.style.marginTop='10px';
- tile.append(node('strong',names.get(s.sponsor_id)??'Sponsor unavailable'),node('p',s.sponsorship_level),node('div',money(Number(s.contribution_amount)),'metric'),node('small','Commitment status: '+s.sponsorship_status));const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(s);tile.append(b);panel.append(tile);
+ const filters=node('div',undefined,'modules');
+ const makeFilter=(label,id,control)=>{
+  const group=node('div'),l=node('label',label);l.htmlFor=id;control.id=id;group.append(l,control);filters.append(group);return control;
+ };
+ const search=makeFilter('Search sponsor or level','sponsor-search',node('input'));search.type='search';
+ const status=makeFilter('Commitment status','sponsor-filter-status',node('select'));
+ const event=makeFilter('Associated event','sponsor-filter-event',node('select'));
+ function options(select,choices){for(const [value,label] of choices){const o=node('option',label);o.value=value;select.append(o);}}
+ const statuses=[...new Set(report.map(r=>r.status))].sort();
+ options(status,[['','All statuses'],...statuses.map(s=>[s,s.charAt(0).toUpperCase()+s.slice(1)])]);
+ const eventChoices=new Map(report.filter(r=>r.eventId).map(r=>[r.eventId,r.event]));
+ options(event,[['','All events'],['general','General sponsorship'],...eventChoices]);
+ const results=node('div'),output=node('div'),summaryText=node('p');
+ summaryText.setAttribute('role','status');panel.append(filters,summaryText,output,results);
+ function renderSponsors(){
+  if(!current())return;
+  const q=search.value.trim().toLocaleLowerCase();
+  const matched=report.filter(r=>(!q||[r.sponsor,r.level,r.event,r.invoiceNumbers].some(x=>String(x??'').toLocaleLowerCase().includes(q)))&&
+    (!status.value||r.status===status.value)&&(!event.value||(event.value==='general'?!r.eventId:r.eventId===event.value)));
+  const uncommitted=status.value||event.value?[]:without.filter(p=>p.business_name.toLocaleLowerCase().includes(q));
+  summaryText.textContent=matched.length+' commitments · '+uncommitted.length+' other sponsor profiles';
+  output.replaceChildren(exportButton('Download sponsorship commitments CSV','ffjc-sponsorships-'+year+'.csv',
+   ['Year','Sponsor','Event','Level','Commitment status','Committed (USD)','Expected payment date','Issued invoices','Net posted payments (USD)','Open invoice balance (USD)','Ledger state'],
+   matched.map(r=>[year,r.sponsor,r.event,r.level,r.status,r.amount,r.expected,r.invoiceNumbers,r.net,r.outstanding,r.state]),role,v));
+  results.replaceChildren();
+  if(!matched.length&&!uncommitted.length)results.append(node('p','No sponsorship records match these filters.'));
+  for(const r of matched){
+   const tile=node('div',undefined,'tile');tile.style.marginTop='10px';
+   tile.append(node('strong',r.sponsor),node('p',r.level+' · '+r.event),node('div',money(r.amount),'metric'),
+    node('p','Commitment: '+r.status+' · '+r.state));
+   if(r.invoiceNumbers)tile.append(node('p','Invoice: '+r.invoiceNumbers+' · Open balance: '+money(r.outstanding)));
+   const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(byId.get(r.id));tile.append(b);results.append(tile);
+  }
+  for(const profile of uncommitted){
+   const tile=node('div',undefined,'tile');tile.append(node('strong',profile.business_name),node('p','No commitment for '+year+' · '+(profile.is_active?'Active':'Inactive')));
+   const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(null,profile);tile.append(b);results.append(tile);
+  }
  }
- for(const profile of profiles.filter(p=>!commitments.some(s=>s.sponsor_id===p.id)).sort((a,b)=>a.business_name.localeCompare(b.business_name))){
- const tile=node('div',undefined,'tile');tile.append(node('strong',profile.business_name),node('p','No commitment for '+year+' · '+(profile.is_active?'Active':'Inactive')));
- const b=node('button','View sponsor','secondary');b.onclick=()=>showSponsorDetail(null,profile);tile.append(b);panel.append(tile);
- }
+ search.oninput=renderSponsors;status.onchange=renderSponsors;event.onchange=renderSponsors;renderSponsors();
  function editSponsor(profile){
  if(!current())return;
  const form=node('form',undefined,'tile');form.append(node('h3',profile?'Edit Sponsor':'Add Sponsor'));
@@ -503,12 +615,29 @@ async function loadDashboard(){
  }
  }catch{if(current())panel.replaceChildren(node('p','Unable to load sponsor records. Refresh and retry.'));}
  }
- moduleButton('Reports & Exports','Under development');
+ moduleButton('Reports & Exports','Download year-scoped operational summaries',()=>{
+  showTable('Reports & Exports',[],[],'Operating year '+year+' · Joint Council records only. Keep exports private.');
+  const amount=x=>x==null?'':Number(x);
+  const balance=i=>Math.max(0,Math.round((Number(i.total_amount)-net(i.id))*100))/100;
+  const reportList=[
+   ['Membership summary','membership',['Year','Local','Status','Dues-paying members','Charge (USD)'],memberships.map(m=>[year,localName(m.local_id),m.membership_status,amount(m.dues_paying_members),amount(m.effective_dues_amount)])],
+   ['Published event registration summary','registrations',['Year','Event','Local','Status','Attendees listed','Historical seats purchased','Charge (USD)','Review required'],regs.map(r=>[year,events.find(e=>e.id===r.event_id)?.event_name,localName(r.local_id),r.registration_status,amount(r.attendee_count),amount(r.historical_purchased_quantity),amount(r.effective_registration_amount),r.reconciliation_required?'Yes':'No'])],
+   ['Open invoice balances','open-invoices',['Year','Invoice','Type','Status','Invoice total (USD)','Net successful posted payments (USD)','Outstanding (USD)'],invoices.filter(i=>['unpaid','partially_paid'].includes(i.invoice_status)).map(i=>[year,i.invoice_number,i.invoice_type,i.invoice_status,Number(i.total_amount),net(i.id),balance(i)])],
+  ];
+  const panel=$('detailrows');panel.replaceChildren();
+  for(const [title,slug,headers,data] of reportList){
+   const group=node('section',undefined,'tile');
+   group.append(node('h3',title),node('p',data.length+' records'),exportButton('Download '+title.toLowerCase()+' CSV','ffjc-'+slug+'-'+year+'.csv',headers,data,role,v));
+   panel.append(group);
+  }
+  const sponsorsReport=node('button','Go to sponsorship report','secondary');sponsorsReport.onclick=showSponsors;panel.append(sponsorsReport);
+  panel.append(node('p','Open invoice balances are ledger totals, not processor payout reconciliation. Find attendee exports in Attendee roster.','muted'));
+ });
  if(role==='administrator')moduleButton('Administration','Under development — staff and pricing controls');
 
  }else{
  metric('Attendee records',attendees.length,'All years · event staff access');
- moduleButton('Attendee roster','All years — year filtering requires additional permissions',()=>showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],attendees,'All years. Event staff cannot read registration details.'));
+ moduleButton('Attendee roster','All years — read-only event staff access',()=>showTable('Attendee roster',[['First name','first_name'],['Last name','last_name'],['Status','attendee_status'],['Checked in',a=>a.checked_in?'Yes':'No']],attendees,'All years. Event staff cannot read registration details.'));
  }
  msg('');
  }catch{if(v===loadVersion){$('metrics').replaceChildren(node('p','Database records unavailable. No totals calculated.'));$('modules').replaceChildren();msg('Refresh or sign in again.');}}
