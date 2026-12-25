@@ -49,8 +49,11 @@ DATA = {
         {'id':'event-27','event_name':'Synthetic Seminar','event_year':2027,'is_published':True},
         {'id':'event-28','event_name':'Future Seminar','event_year':2028,'is_published':True},
     ],
-    'locals':[{'id':'local','local_number':'F-000','local_name':'Fictional Local'}],
-    'memberships':[{'id':'m1','membership_year':2027,'membership_status':'active','local_id':'local','dues_paying_members':10,'effective_dues_amount':70}],
+    'locals':[{'id':'local','local_number':'F-000','local_name':'Fictional Local','is_active':True},
+        {'id':'local2','local_number':'F-001','local_name':'Other Synthetic Local','is_active':True},
+        {'id':'inactive','local_number':'F-002','local_name':'Inactive Synthetic Local','is_active':False}],
+    'memberships':[{'id':'m1','membership_year':2027,'membership_status':'active','local_id':'local','dues_paying_members':10,'effective_dues_amount':70,
+        'active_members':8,'retired_members':2,'include_retirees':True,'total_local_members':10}],
     'registrations':[
         {'id':'reg-27','event_id':'event-27','local_id':'local','registration_status':'confirmed','attendee_count':1,'effective_registration_amount':200},
         {'id':'reg-28','event_id':'event-28','local_id':'local','registration_status':'confirmed','attendee_count':1,'effective_registration_amount':400},
@@ -112,14 +115,27 @@ def main():
             if role=='inactive':
                 page.get_by_role('heading',name='Administration Portal').wait_for()
                 assert not page.get_by_role('button',name='Reports & Exports').is_visible()
+                assert not page.get_by_role('button',name='Local Membership Tracker').is_visible()
             elif role=='event_staff':
                 page.get_by_role('button',name='Attendee roster').wait_for()
                 assert not page.get_by_role('button',name='Reports & Exports').is_visible()
+                assert not page.get_by_role('button',name='Local Membership Tracker').is_visible()
                 assert not page.get_by_label('Operating year').is_visible()
                 assert not page.get_by_role('button',name='Reconciliation Center').is_visible()
                 page.get_by_role('button',name='Attendee roster').click()
                 assert not page.get_by_role('button',name='Download attendee roster CSV').is_visible()
             else:
+                page.get_by_role('button',name='Local Membership Tracker').click()
+                page.get_by_text('1 dues-current / 2 active directory locals · 1 other locals',exact=True).wait_for()
+                page.get_by_text('Active members: 8 · Retired members: 2 · Combined: 10 · Dues-paying: 10',exact=True).wait_for()
+                assert page.get_by_text('F-000 — Fictional Local',exact=True).is_visible()
+                assert page.get_by_text('F-001 — Other Synthetic Local',exact=True).is_visible()
+                assert not page.get_by_text('F-002 — Inactive Synthetic Local',exact=True).is_visible()
+                page.get_by_role('button',name='View Other directory locals',exact=True).click()
+                assert not page.get_by_text('F-000 — Fictional Local',exact=True).is_visible()
+                assert page.get_by_text('No membership record',exact=True).is_visible()
+                page.get_by_role('button',name='View Dues-current locals',exact=True).click()
+                assert not page.get_by_text('F-001 — Other Synthetic Local',exact=True).is_visible()
                 page.get_by_role('button',name='Reconciliation Center').click()
                 page.get_by_label('Review status',exact=True).select_option('resolved')
                 page.get_by_label('Reporting year',exact=True).select_option('year')
@@ -174,6 +190,8 @@ def main():
                 assert all('future-invoice' not in f[2] for f in filters if f[:2]==['payments','invoice_id'])
                 assert any(f[:2]==['payments','invoice_id'] for f in filters)
                 page.locator('#year').select_option('2028')
+                page.get_by_role('button',name='Local Membership Tracker').click()
+                page.get_by_text('0 dues-current / 2 active directory locals · 2 other locals',exact=True).wait_for()
                 page.get_by_role('button',name='Attendee roster').click()
                 _, rows=download(page,'Download attendee roster CSV')
                 assert len(rows)==2 and rows[1][2]=='Future'

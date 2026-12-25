@@ -11,6 +11,7 @@ main.wide{width:min(100%,1100px)}.metrics,.modules{display:grid;grid-template-co
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import { makeCsv, idBatches } from './assets/admin-csv.mjs';
 import { sponsorshipReport } from './assets/sponsor-report.mjs';
+import { localMembershipTracker } from './assets/local-membership-tracker.mjs';
 const initialHash=new URLSearchParams(location.hash.slice(1));
 const initialQuery=new URLSearchParams(location.search);
 const linkType=initialHash.get('type')||initialQuery.get('type');
@@ -51,7 +52,7 @@ async function rows(table,fields,filter=q=>q,orderKey='id'){
   if(offset>=49500)throw Error('Record limit reached');
  }
 }
-function metric(label,value,note){const e=node('div',undefined,'tile');e.append(node('small',label),node('div',value,'metric'),node('small',note));$('metrics').append(e)}
+function metric(label,value,note,action){const e=node('div',undefined,'tile');e.append(node('small',label),node('div',value,'metric'),node('small',note));if(action){const b=node('button','View locals','secondary');b.type='button';b.setAttribute('aria-label','View '+label);b.onclick=action;e.append(b)}$('metrics').append(e)}
 function moduleButton(label,desc,action){const b=node('button',label);b.append(node('small',desc));b.disabled=!action;if(action)b.onclick=action;$('modules').append(b)}
 function showTable(title,fields,data,note='Read-only records for the selected year.'){
  $('detailtitle').textContent=title;$('detailnote').textContent=note;$('detailrows').replaceChildren();$('detail').hidden=false;
@@ -219,9 +220,9 @@ async function loadDashboard(){
  }
  const [events,locals,attendees,memberships,invoices,queue,financeCommitments]=await Promise.all([
  rows('events','id,event_name,event_year,attendance_goal',q=>q.eq('event_year',year).eq('is_published',true)),
- privileged?rows('locals','id,local_number,local_name'):Promise.resolve([]),
+ privileged?rows('locals','id,local_number,local_name,is_active'):Promise.resolve([]),
  privileged?Promise.resolve([]):rows('attendees','id,registration_id,first_name,last_name,attendee_status,checked_in'),
- privileged?rows('memberships','id,local_id,membership_year,membership_status,dues_paying_members,effective_dues_amount',q=>q.eq('membership_year',year)):Promise.resolve([]),
+ privileged?rows('memberships','id,local_id,membership_year,membership_status,active_members,retired_members,include_retirees,total_local_members,dues_paying_members,effective_dues_amount',q=>q.eq('membership_year',year)):Promise.resolve([]),
  privileged?rows('invoices','id,invoice_number,invoice_type,invoice_year,total_amount,invoice_status,subtotal,registration_id,local_id,payee_name,original_invoice_date,issued_at,sponsorship_id',q=>q.eq('invoice_year',year)):Promise.resolve([]),
  privileged?rows('reconciliation_queue','issue_id,issue_category,issue_type,priority,local_number,reporting_year,reference_amount,issue_description',q=>q.or('reporting_year.eq.'+year+',reporting_year.is.null'),'issue_id'):Promise.resolve([]),
  privileged?rows('sponsorships','id,contribution_amount,sponsorship_status',q=>q.eq('sponsorship_year',year).eq('sponsorship_status','confirmed')):Promise.resolve([])
@@ -241,7 +242,21 @@ async function loadDashboard(){
  const localName=id=>{const l=locals.find(x=>x.id===id);return l?l.local_number+' — '+l.local_name:'Unknown local'};
  const net=id=>payments.filter(p=>p.invoice_id===id&&p.payment_status==='succeeded').reduce((n,p)=>n+Math.round(Number(p.amount)*100)*(p.transaction_type==='refund'?-1:1),0)/100;
  if(privileged){
- const active=memberships.filter(m=>m.membership_status==='active');
+ const tracker=localMembershipTracker(locals,memberships,year);
+ const countDisplay=n=>n==null?'Unavailable':n.toLocaleString('en-US');
+ const trackerNote='Current active directory roster; '+year+' membership status. No record does not mean confirmed unpaid. Attendance and invoice totals are separate.';
+ function showTracker(mode='all'){
+  if(!dashboardCurrent())return;
+  const list=mode==='current'?tracker.current:mode==='other'?tracker.other:tracker.all;
+  const note=trackerNote+(tracker.excludedCurrentRecords?' · '+tracker.excludedCurrentRecords+' active membership record(s) outside the visible active directory; review coverage.':'');
+  showTable('Local Membership Tracker',[['Local',r=>r.localNumber+' — '+r.localName],['Membership status','status'],['Active',r=>countDisplay(r.counts?.active)],['Retired',r=>countDisplay(r.counts?.retired)],['Total reported',r=>countDisplay(r.counts?.total)],['Dues-paying',r=>countDisplay(r.counts?.dues)],['Review',r=>r.review||'—']],list,note);
+  const root=$('detailrows'),summary=node('div',undefined,'tile'),filters=node('div');
+  summary.append(node('p',tracker.currentCount+' dues-current / '+tracker.directoryCount+' active directory locals · '+tracker.otherCount+' other locals'));
+  summary.append(node('p','Active members: '+countDisplay(tracker.counts?.active)+' · Retired members: '+countDisplay(tracker.counts?.retired)+' · Combined: '+countDisplay(tracker.counts?.total)+' · Dues-paying: '+countDisplay(tracker.counts?.dues)));
+  if(tracker.unknownCounts)summary.append(node('small',tracker.unknownCounts+' dues-current local(s) need headcount review. Totals withheld until corrected.'));
+  for(const [key,label] of [['all','All directory locals'],['current','Dues-current locals'],['other','Other locals']]){const button=node('button',label,'secondary');button.type='button';button.style.margin='4px';button.style.width='auto';button.setAttribute('aria-pressed',String(mode===key));button.onclick=()=>showTracker(key);filters.append(button)}
+  root.prepend(summary,filters);
+ }
  const liveRegs=regs.filter(r=>r.registration_status!=='cancelled');
  const confirmed=roster.filter(a=>regIds.has(a.registration_id)&&a.attendee_status==='confirmed'&&liveRegs.some(r=>r.id===a.registration_id)).length;
  const goal=events.length===1?events[0].attendance_goal:null;
@@ -255,8 +270,11 @@ async function loadDashboard(){
  const unknownFees=selectedPayments.some(p=>p.actual_processing_fee==null);
  const discrepancy=sum(over.filter(o=>o.refund_reconciliation_required),'refund_discrepancy');
  const fmt=n=>n==null?'Unknown':money(n);
- metric('Active locals',active.length,'Active memberships · '+year);
- metric('Active dues-paying members',sum(active,'dues_paying_members'),'Active memberships only');
+ metric('Dues-current locals',tracker.currentCount,'Recorded active memberships · '+year,()=>showTracker('current'));
+ metric('Other directory locals',tracker.otherCount,'Pending, cancelled, missing or needing review',()=>showTracker('other'));
+ metric('Local participation',tracker.participation==null?'Unavailable':(tracker.participation*100).toFixed(1)+'%',tracker.currentCount+' of '+tracker.directoryCount+' active directory locals');
+ metric('Total reported members',countDisplay(tracker.counts?.total),'Active + retired · dues-current locals',()=>showTracker('current'));
+ metric('Dues-paying members',countDisplay(tracker.counts?.dues),'Recorded dues-paying headcount · dues-current locals');
  metric('Pending memberships',memberships.filter(m=>m.membership_status==='pending').length,'Awaiting review or payment');
  metric('Paid membership charges',money(sum(invoices.filter(i=>i.invoice_type==='dues'&&i.invoice_status==='paid'),'subtotal')),'Paid invoice subtotal · excludes customer fees');
  metric('Purchased registrations',purchased+(goal?' / '+goal:''),'Paid invoices · not confirmed attendance');
@@ -270,6 +288,7 @@ async function loadDashboard(){
  metric('Recorded net proceeds',money(gross-refunds-fees),'Not bank reconciled'+(unknownFees?' · incomplete fees':''));
  metric('Unresolved refund difference',money(discrepancy),'Not intentional revenue');
  metric('Outstanding invoices',money(invoices.filter(i=>['unpaid','partially_paid'].includes(i.invoice_status)).reduce((n,i)=>n+Math.max(0,Number(i.total_amount)-net(i.id)),0)),'Issued invoices only');
+ moduleButton('Local Membership Tracker','Directory coverage and individual membership headcounts',()=>showTracker());
  moduleButton('Membership & Dues','View annual membership records',()=>showTable('Membership & Dues',[['Local',m=>localName(m.local_id)],['Status','membership_status'],['Dues-paying members','dues_paying_members'],['Historical or standard charge',m=>fmt(m.effective_dues_amount)]],memberships));
  moduleButton('Events & Registration','View registrations for published events',()=>showTable('Events & Registration',[['Local',r=>localName(r.local_id)],['Status','registration_status'],['Listed','attendee_count'],['Historical purchased',r=>r.historical_purchased_quantity??'—'],['Charge',r=>fmt(r.effective_registration_amount)],['Review',r=>r.reconciliation_required?'Required':'—']],regs));
  moduleButton('Financial Management','Master record · Dues · Events · Sponsors',()=>showFinance());
